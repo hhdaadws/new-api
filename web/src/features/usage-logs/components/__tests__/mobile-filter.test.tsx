@@ -170,12 +170,29 @@ it('applies mobile drawer filters only when Search is pressed', async () => {
   )
 })
 
+it('offers Export in the filter drawer between Reset and Search', async () => {
+  await renderMobileFilter()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Filter' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Filter' })
+  const exportButton = within(dialog).getByRole('button', { name: 'Export' })
+  expect(exportButton).toBeEnabled()
+  const footer = within(exportButton.parentElement as HTMLElement)
+  expect(
+    footer.getAllByRole('button').map((button) => button.textContent)
+  ).toEqual(['Reset', 'Export', 'Search'])
+})
+
 it('keeps all quick actions visible without opening a menu', async () => {
   await renderMobileFilter()
   const user = userEvent.setup()
   for (const name of ['Hide', 'Filter', 'Search', 'View']) {
     expect(screen.getByRole('button', { name })).toBeVisible()
   }
+  expect(
+    screen.queryByRole('button', { name: 'Export' }),
+    'the action row has no room for Export on phones'
+  ).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Hide' }))
   expect(screen.getByRole('button', { name: 'Show' })).toBeVisible()

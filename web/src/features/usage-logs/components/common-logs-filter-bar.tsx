@@ -48,6 +48,7 @@ import { LOG_TYPE_ALL_VALUE, LOG_TYPE_FILTERS } from '../constants'
 import { buildSearchParams } from '../lib/filter'
 import { getDefaultTimeRange } from '../lib/utils'
 import type { CommonLogFilters } from '../types'
+import { CommonLogsExportButton } from './common-logs-export-button'
 import { CommonLogsStats } from './common-logs-stats'
 import { CompactDateTimeRangePicker } from './compact-date-time-range-picker'
 import {
@@ -489,6 +490,17 @@ export function CommonLogsFilterBar<TData>(
       compactMobile
       stats={statsBar}
       actionStart={sensitiveToggle}
+      exportAction={
+        // Exporting applies the filters as entered, so the list shows what
+        // the file holds.
+        <CommonLogsExportButton
+          search={{
+            ...buildSearchParams(filters, 'common'),
+            type: [logType],
+          }}
+          onExport={() => handleApply()}
+        />
+      }
       primaryFilters={
         <>
           {dateRangeFilter}

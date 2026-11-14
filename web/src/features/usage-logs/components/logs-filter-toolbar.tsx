@@ -50,6 +50,11 @@ interface LogsFilterToolbarProps<TData> {
   mobileFilterCount?: number
   stats?: ReactNode
   actionStart?: ReactNode
+  /**
+   * An export control, shown before Reset on wide screens and in the filter
+   * drawer's footer on phones, where the action row has no room for it.
+   */
+  exportAction?: ReactNode
   hasActiveFilters: boolean
   hasAdvancedActiveFilters?: boolean
   advancedFilterCount?: number
@@ -216,7 +221,12 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
                 </>
               )}
             </div>
-            <DrawerFooter className='border-border/70 grid grid-cols-2 gap-2 border-t px-4 py-3'>
+            <DrawerFooter
+              className={cn(
+                'border-border/70 grid grid-cols-2 gap-2 border-t px-4 py-3',
+                props.exportAction != null && 'grid-cols-3'
+              )}
+            >
               <Button
                 type='button'
                 variant='outline'
@@ -225,6 +235,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
               >
                 {t('Reset')}
               </Button>
+              {props.exportAction}
               <Button
                 type='button'
                 onClick={handleMobileSearch}
@@ -268,6 +279,7 @@ export function LogsFilterToolbar<TData>(props: LogsFilterToolbarProps<TData>) {
         {props.stats}
         <div className='ms-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2'>
           {props.actionStart}
+          {props.exportAction}
           <Button
             type='button'
             variant='outline'
