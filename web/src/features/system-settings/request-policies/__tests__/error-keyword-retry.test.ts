@@ -27,12 +27,12 @@ const rule = {
   group: 'default',
   channel_id: 1,
   keywords: ['context length'],
-  retry_channel_id: 2,
+  retry_channel_ids: [2, 5],
 }
 
 describe('parseErrorKeywordRetryRules', () => {
   it('stored rules keep their saved order', () => {
-    const second = { ...rule, keywords: ['quota'], retry_channel_id: 3 }
+    const second = { ...rule, keywords: ['quota'], retry_channel_ids: [3] }
     expect(parseErrorKeywordRetryRules(JSON.stringify([rule, second]))).toEqual(
       [rule, second]
     )
@@ -45,16 +45,44 @@ describe('parseErrorKeywordRetryRules', () => {
     }
   )
 
-  it('entries without a group, both channels or a keyword are dropped', () => {
+  it('entries without a group, a channel, a retry channel or a keyword are dropped', () => {
     const stored = JSON.stringify([
       { ...rule, group: '' },
       { ...rule, channel_id: 0 },
-      { ...rule, retry_channel_id: '2' },
+      { ...rule, retry_channel_ids: ['2', 0] },
       { ...rule, keywords: [] },
       null,
       rule,
     ])
     expect(parseErrorKeywordRetryRules(stored)).toEqual([rule])
+  })
+
+  it('a rule saved before retry chains keeps its retry channel as a one-channel chain', () => {
+    const stored = JSON.stringify([
+      {
+        group: 'default',
+        channel_id: 1,
+        keywords: ['quota'],
+        retry_channel_id: 3,
+      },
+    ])
+    expect(parseErrorKeywordRetryRules(stored)).toEqual([
+      {
+        group: 'default',
+        channel_id: 1,
+        keywords: ['quota'],
+        retry_channel_ids: [3],
+      },
+    ])
+  })
+
+  it('invalid and repeated retry chain ids are dropped in chain order', () => {
+    const stored = JSON.stringify([
+      { ...rule, retry_channel_ids: [5, 'x', 2, 5, -1] },
+    ])
+    expect(parseErrorKeywordRetryRules(stored)).toEqual([
+      { ...rule, retry_channel_ids: [5, 2] },
+    ])
   })
 
   it('non-string keywords are dropped from a rule', () => {
@@ -71,7 +99,7 @@ describe('createErrorKeywordRetryRuleSchema', () => {
     group: 'default',
     channelId: '1',
     keywords: 'context length',
-    retryChannelId: '2',
+    retryChannelIds: ['2', '5'],
   }
 
   it('a complete rule is accepted', () => {
@@ -87,21 +115,21 @@ describe('createErrorKeywordRetryRuleSchema', () => {
     })
   })
 
-  it('a retry channel equal to the channel is rejected on the retry channel', () => {
-    const result = schema.safeParse({ ...valid, retryChannelId: '1' })
+  it('a retry chain through the channel is rejected on the retry chain', () => {
+    const result = schema.safeParse({ ...valid, retryChannelIds: ['2', '1'] })
     expect(result.success).toBe(false)
     expect(result.error?.issues[0]).toMatchObject({
-      path: ['retryChannelId'],
+      path: ['retryChannelIds'],
       message: 'The retry channel must differ from the channel',
     })
   })
 
   it.each([
-    ['group', 'Choose a group'],
-    ['channelId', 'Choose a channel'],
-    ['retryChannelId', 'Choose a retry channel'],
-  ])('an empty %s is rejected with its message', (field, message) => {
-    const result = schema.safeParse({ ...valid, [field]: '' })
+    ['group', '', 'Choose a group'],
+    ['channelId', '', 'Choose a channel'],
+    ['retryChannelIds', [], 'Choose a retry channel'],
+  ])('an empty %s is rejected with its message', (field, empty, message) => {
+    const result = schema.safeParse({ ...valid, [field]: empty })
     expect(result.success).toBe(false)
     expect(result.error?.issues[0]).toMatchObject({ path: [field], message })
   })

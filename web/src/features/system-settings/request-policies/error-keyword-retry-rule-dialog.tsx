@@ -17,10 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { Reorder } from 'motion/react'
 import { useEffect, useMemo } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
+import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Combobox } from '@/components/ui/combobox'
@@ -57,7 +59,7 @@ const EMPTY_RULE_VALUES: ErrorKeywordRetryRuleFormValues = {
   group: '',
   channelId: '',
   keywords: '',
-  retryChannelId: '',
+  retryChannelIds: [],
 }
 
 function channelInGroup(channel: Channel, group: string): boolean {
@@ -92,7 +94,7 @@ export function ErrorKeywordRetryRuleDialog(
             group: props.rule.group,
             channelId: String(props.rule.channel_id),
             keywords: props.rule.keywords.join('\n'),
-            retryChannelId: String(props.rule.retry_channel_id),
+            retryChannelIds: props.rule.retry_channel_ids.map(String),
           }
         : EMPTY_RULE_VALUES
     )
@@ -100,8 +102,12 @@ export function ErrorKeywordRetryRuleDialog(
 
   const group = useWatch({ control: form.control, name: 'group' })
   const channelId = useWatch({ control: form.control, name: 'channelId' })
-  // Only a channel of the group can fail in that group; the retry channel
-  // may be any other channel that serves the requested model.
+  const retryChannelIds = useWatch({
+    control: form.control,
+    name: 'retryChannelIds',
+  })
+  // Only a channel of the group can fail in that group; the retry chain may
+  // hold any other channel that serves the requested model, each once.
   const channelOptions = useMemo(
     () =>
       props.channels
@@ -115,12 +121,27 @@ export function ErrorKeywordRetryRuleDialog(
   const retryChannelOptions = useMemo(
     () =>
       props.channels
-        .filter((channel) => String(channel.id) !== channelId)
+        .filter(
+          (channel) =>
+            String(channel.id) !== channelId &&
+            !retryChannelIds.includes(String(channel.id))
+        )
         .map((channel) => ({
           value: String(channel.id),
           label: `#${channel.id} ${channel.name}`,
         })),
-    [props.channels, channelId]
+    [props.channels, channelId, retryChannelIds]
+  )
+  // A chain keeps the ids of channels missing from the channel list.
+  const channelLabels = useMemo(
+    () =>
+      new Map(
+        props.channels.map((channel) => [
+          String(channel.id),
+          `#${channel.id} ${channel.name}`,
+        ])
+      ),
+    [props.channels]
   )
 
   const onSubmit = (values: ErrorKeywordRetryRuleFormValues) => {
@@ -128,7 +149,7 @@ export function ErrorKeywordRetryRuleDialog(
       group: values.group,
       channel_id: Number(values.channelId),
       keywords: parseKeywordLines(values.keywords),
-      retry_channel_id: Number(values.retryChannelId),
+      retry_channel_ids: values.retryChannelIds.map(Number),
     })
     props.onOpenChange(false)
   }
@@ -139,7 +160,7 @@ export function ErrorKeywordRetryRuleDialog(
       onOpenChange={props.onOpenChange}
       title={props.rule ? t('Edit retry rule') : t('Add retry rule')}
       description={t(
-        'When the channel fails in the group with an error containing a keyword, the next attempt runs on the retry channel.'
+        'When the channel fails in the group with an error containing a keyword, the next attempts run through the retry chain in order.'
       )}
       contentClassName='sm:max-w-xl'
       contentHeight='auto'
@@ -261,24 +282,65 @@ export function ErrorKeywordRetryRuleDialog(
 
           <FormField
             control={form.control}
-            name='retryChannelId'
+            name='retryChannelIds'
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('Retry channel')}</FormLabel>
+                <FormLabel>{t('Retry chain')}</FormLabel>
                 <FormControl>
                   <Combobox
                     options={retryChannelOptions}
-                    value={field.value}
-                    onValueChange={(value) => field.onChange(value ?? '')}
+                    value=''
+                    onValueChange={(value) => {
+                      if (value) field.onChange([...field.value, value])
+                    }}
                     onBlur={field.onBlur}
                     name={field.name}
-                    searchPlaceholder={t('Search channels')}
+                    searchPlaceholder={t('Add a retry channel')}
                     emptyText={t('No channels found')}
                   />
                 </FormControl>
+                {field.value.length > 0 && (
+                  <Reorder.Group
+                    axis='y'
+                    values={field.value}
+                    onReorder={field.onChange}
+                    aria-label={t('Retry chain')}
+                    className='flex flex-col gap-2'
+                  >
+                    {field.value.map((id, index) => (
+                      <AutoGroupOrderItem
+                        key={id}
+                        group={id}
+                        label={channelLabels.get(id) ?? `#${id}`}
+                        index={index}
+                        count={field.value.length}
+                        leading={
+                          <span
+                            aria-hidden='true'
+                            className='bg-primary/10 text-primary flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums'
+                          >
+                            {index + 1}
+                          </span>
+                        }
+                        onMove={(from, direction) => {
+                          const to = direction === 'up' ? from - 1 : from + 1
+                          if (to < 0 || to >= field.value.length) return
+                          const next = [...field.value]
+                          ;[next[from], next[to]] = [next[to], next[from]]
+                          field.onChange(next)
+                        }}
+                        onRemove={(removed) =>
+                          field.onChange(
+                            field.value.filter((item) => item !== removed)
+                          )
+                        }
+                      />
+                    ))}
+                  </Reorder.Group>
+                )}
                 <FormDescription>
                   {t(
-                    'Any enabled channel that serves the requested model, including channels outside the group.'
+                    'Each failure moves the request to the next channel in order. Any enabled channel that serves the requested model can be added, including channels outside the group.'
                   )}
                 </FormDescription>
                 <FormMessage />

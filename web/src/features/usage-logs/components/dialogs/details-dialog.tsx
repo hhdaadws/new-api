@@ -506,6 +506,11 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
+  // Logs written before retry chains hold the matching error as an object.
+  const keywordRetryErrors =
+    props.isAdmin && adminInfo?.error_keyword_retry
+      ? [adminInfo.error_keyword_retry].flat()
+      : []
   const topupAuditFields =
     isTopup && props.isAdmin && adminInfo
       ? ([
@@ -874,39 +879,45 @@ export function DetailsDialog(props: DetailsDialogProps) {
           </DetailSection>
         )}
 
-        {/* Error that triggered an error keyword retry (admin only) */}
-        {props.isAdmin && adminInfo?.error_keyword_retry && (
+        {/* Errors that moved the request along an error keyword retry
+            chain (admin only): the matching error, then each failed chain
+            channel before the last attempt */}
+        {keywordRetryErrors.map((error, index) => (
           <DetailSection
+            // A chain never repeats a channel or returns to the first one.
+            key={String(error.channel_id)}
             icon={<AlertTriangle className='size-3.5' aria-hidden='true' />}
-            label={t('Original Channel Error')}
+            label={
+              index === 0
+                ? t('Original Channel Error')
+                : t('Retry Chain Error #{{index}}', { index })
+            }
             variant='danger'
           >
-            {adminInfo.error_keyword_retry.channel_id !== undefined && (
+            {error.channel_id !== undefined && (
               <DetailRow
                 label={t('Channel')}
-                value={String(adminInfo.error_keyword_retry.channel_id)}
+                value={String(error.channel_id)}
                 mono
               />
             )}
-            {adminInfo.error_keyword_retry.keyword && (
+            {error.keyword && (
               <DetailRow
                 label={t('Matched Keyword')}
-                value={adminInfo.error_keyword_retry.keyword}
+                value={error.keyword}
                 mono
               />
             )}
-            {adminInfo.error_keyword_retry.status_code !== undefined && (
+            {error.status_code !== undefined && (
               <DetailRow
                 label={t('Status Code')}
-                value={String(adminInfo.error_keyword_retry.status_code)}
+                value={String(error.status_code)}
                 mono
               />
             )}
-            <p className='text-xs wrap-break-word'>
-              {adminInfo.error_keyword_retry.message}
-            </p>
+            <p className='text-xs wrap-break-word'>{error.message}</p>
           </DetailSection>
-        )}
+        ))}
 
         {/* Violation fee info */}
         {isViolation && other && (

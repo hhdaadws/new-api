@@ -24,14 +24,15 @@ type Translate = (key: string) => string
 
 /**
  * When a request in `group` fails on `channel_id` with an error containing any
- * of `keywords` (case insensitive), its next attempt runs on
- * `retry_channel_id`, and that attempt is the last one.
+ * of `keywords` (case insensitive), its next attempts run on
+ * `retry_channel_ids` in order, one after each failure, until one succeeds or
+ * the chain runs out.
  */
 export type ErrorKeywordRetryRule = {
   group: string
   channel_id: number
   keywords: string[]
-  retry_channel_id: number
+  retry_channel_ids: number[]
 }
 
 function isChannelId(value: unknown): value is number {
@@ -39,9 +40,21 @@ function isChannelId(value: unknown): value is number {
 }
 
 /**
+ * Read a rule's retry chain. Rules saved before retry chains name a single
+ * `retry_channel_id`, which becomes a one-channel chain. Invalid and repeated
+ * ids are dropped.
+ */
+function parseRetryChain(rule: Record<string, unknown>): number[] {
+  if (!Array.isArray(rule.retry_channel_ids)) {
+    return isChannelId(rule.retry_channel_id) ? [rule.retry_channel_id] : []
+  }
+  return [...new Set(rule.retry_channel_ids.filter(isChannelId))]
+}
+
+/**
  * Read the stored rule list (a JSON array) in its saved order. A value that is
- * not a JSON array gives no rules, and entries without a group, both channels
- * and a keyword are dropped.
+ * not a JSON array gives no rules, and entries without a group, a channel, a
+ * retry channel and a keyword are dropped.
  */
 export function parseErrorKeywordRetryRules(
   stored: string
@@ -62,11 +75,12 @@ export function parseErrorKeywordRetryRules(
           (keyword): keyword is string => typeof keyword === 'string'
         )
       : []
+    const retryChannelIds = parseRetryChain(rule)
     if (
       typeof rule.group !== 'string' ||
       !rule.group ||
       !isChannelId(rule.channel_id) ||
-      !isChannelId(rule.retry_channel_id) ||
+      retryChannelIds.length === 0 ||
       keywords.length === 0
     ) {
       continue
@@ -75,7 +89,7 @@ export function parseErrorKeywordRetryRules(
       group: rule.group,
       channel_id: rule.channel_id,
       keywords,
-      retry_channel_id: rule.retry_channel_id,
+      retry_channel_ids: retryChannelIds,
     })
   }
   return rules
@@ -92,10 +106,10 @@ export function createErrorKeywordRetryRuleSchema(t: Translate) {
           (text) => parseKeywordLines(text).length > 0,
           t('Enter at least one keyword')
         ),
-      retryChannelId: z.string().min(1, t('Choose a retry channel')),
+      retryChannelIds: z.array(z.string()).min(1, t('Choose a retry channel')),
     })
-    .refine((values) => values.retryChannelId !== values.channelId, {
-      path: ['retryChannelId'],
+    .refine((values) => !values.retryChannelIds.includes(values.channelId), {
+      path: ['retryChannelIds'],
       message: t('The retry channel must differ from the channel'),
     })
 }

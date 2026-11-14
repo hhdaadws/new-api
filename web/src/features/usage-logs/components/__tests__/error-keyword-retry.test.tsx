@@ -21,7 +21,7 @@ import { render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 
 import type { UsageLog } from '../../data/schema'
-import type { LogOtherData } from '../../types'
+import type { ErrorKeywordRetryError, LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
 
 const queryClients: QueryClient[] = []
@@ -52,7 +52,20 @@ function makeLog(other: LogOtherData): UsageLog {
   }
 }
 
-function renderDetails(isAdmin: boolean): void {
+// A log written before retry chains holds the matching error as an object.
+const legacyRetryError: ErrorKeywordRetryError = {
+  channel_id: 7,
+  keyword: 'context length',
+  status_code: 400,
+  message: 'maximum context length exceeded',
+}
+
+function renderDetails(
+  isAdmin: boolean,
+  retryErrors:
+    | ErrorKeywordRetryError
+    | ErrorKeywordRetryError[] = legacyRetryError
+): void {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -63,16 +76,7 @@ function renderDetails(isAdmin: boolean): void {
   render(
     <QueryClientProvider client={queryClient}>
       <DetailsDialog
-        log={makeLog({
-          admin_info: {
-            error_keyword_retry: {
-              channel_id: 7,
-              keyword: 'context length',
-              status_code: 400,
-              message: 'maximum context length exceeded',
-            },
-          },
-        })}
+        log={makeLog({ admin_info: { error_keyword_retry: retryErrors } })}
         isAdmin={isAdmin}
         isRoot={false}
         open
@@ -99,6 +103,22 @@ describe('usage log error keyword retry', () => {
     expect(
       screen.getByText('maximum context length exceeded')
     ).toBeInTheDocument()
+  })
+
+  test('shows admins every error of the retry chain in attempt order', () => {
+    renderDetails(true, [
+      legacyRetryError,
+      { channel_id: 8, status_code: 502, message: 'chain hop is down' },
+    ])
+
+    const original = screen.getByText('Original Channel Error')
+    const hop = screen.getByText('Retry Chain Error #1')
+    expect(
+      original.compareDocumentPosition(hop) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getByText('8')).toBeInTheDocument()
+    expect(screen.getByText('chain hop is down')).toBeInTheDocument()
+    expect(screen.getAllByText('Matched Keyword')).toHaveLength(1)
   })
 
   test('hides the error that triggered the retry from non-admin users', () => {

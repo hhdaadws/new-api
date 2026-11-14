@@ -114,6 +114,16 @@ export interface ToolSurchargeItem {
   price: number
 }
 
+/** An attempt error that an error keyword retry rule moved to another channel. */
+export type ErrorKeywordRetryError = {
+  channel_id?: number
+  keyword?: string
+  status_code?: number
+  error_type?: string
+  error_code?: string
+  message?: string
+}
+
 export interface LogOtherData {
   admin_info?: {
     request_policy?: PolicyEvent[]
@@ -128,17 +138,13 @@ export interface LogOtherData {
       status_code?: number
       message?: string
     }
-    // The error that sent the request to an error keyword retry rule's retry
-    // channel. Users see only the retry attempt's log, so this attempt's
-    // error is kept for admins in that log.
-    error_keyword_retry?: {
-      channel_id?: number
-      keyword?: string
-      status_code?: number
-      error_type?: string
-      error_code?: string
-      message?: string
-    }
+    // The errors that moved the request along an error keyword retry rule's
+    // retry chain, in attempt order: the error that matched the rule, then
+    // the error of each chain channel that failed before the last attempt.
+    // Users see only the last attempt's log, so these errors are kept for
+    // admins in that log. Logs written before retry chains hold the matching
+    // error alone, as an object.
+    error_keyword_retry?: ErrorKeywordRetryError | ErrorKeywordRetryError[]
     local_count_tokens?: boolean
     usage_billing_path?: UsageBillingPath | string
     channel_affinity?: ChannelAffinityInfo

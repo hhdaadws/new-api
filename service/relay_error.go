@@ -119,9 +119,10 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 		write := func() {
 			model.RecordErrorLog(c, userId, channelError.ChannelId, modelName, tokenName, content, tokenId, useTimeSeconds, isStream, userGroup, other)
 		}
-		// Users see only the outcome of an error keyword retry, so the error
-		// that triggered it goes to the admin details of the retry's log.
-		if !RequestPolicy(c).holdErrorLog(err, write) {
+		// Users see only the outcome of an error keyword retry, so the errors
+		// that moved the request along the retry chain go to the admin details
+		// of the last attempt's log.
+		if !RequestPolicy(c).holdErrorLog(err, other, write) {
 			write()
 		}
 	}

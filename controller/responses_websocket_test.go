@@ -1522,6 +1522,11 @@ func TestResponsesHTTPErrorKeywordRetry(t *testing.T) {
 		retryStatus            int
 		retryBody, wantMessage string
 		charged                []int
+		// hopStatus, when set, puts a channel answering with it before the
+		// retry channel in the rule's retry chain. Rules without it use the
+		// single retry channel format saved before retry chains.
+		hopStatus int
+		hopBody   string
 	}{
 		{
 			name:        "matching error is retried on the rule's channel even without a retry budget",
@@ -1536,6 +1541,14 @@ func TestResponsesHTTPErrorKeywordRetry(t *testing.T) {
 			retryStatus: http.StatusServiceUnavailable,
 			retryBody:   `{"error":{"type":"server_error","code":"retry_unavailable","message":"retry channel is down"}}`,
 			wantMessage: "retry channel is down",
+		},
+		{
+			name:        "a failing chain channel moves the request to the next channel of the chain",
+			hopStatus:   http.StatusBadGateway,
+			hopBody:     `{"error":{"type":"server_error","code":"hop_unavailable","message":"chain hop is down"}}`,
+			retryStatus: http.StatusOK,
+			retryBody:   `{"id":"completed","status":"completed","usage":{"input_tokens":1000,"output_tokens":1,"total_tokens":1001}}`,
+			charged:     []int{1000},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1571,8 +1584,23 @@ func TestResponsesHTTPErrorKeywordRetry(t *testing.T) {
 			retryChannel := &model.Channel{Name: "keyword-retry-backup", Key: "backup-key", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, Group: "vip", Models: "ws-billing", BaseURL: &backup.URL}
 			require.NoError(t, model.DB.Create(retryChannel).Error)
 			t.Cleanup(func() { require.NoError(t, model.DB.Delete(retryChannel).Error) })
+			var hopAttempts atomic.Int64
+			chain := fmt.Sprintf(`"retry_channel_id":%d`, retryChannel.Id)
+			if tc.hopStatus != 0 {
+				hop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					hopAttempts.Add(1)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.hopStatus)
+					_, _ = fmt.Fprint(w, tc.hopBody)
+				}))
+				t.Cleanup(hop.Close)
+				hopChannel := &model.Channel{Name: "keyword-retry-hop", Key: "hop-key", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, Group: "vip", Models: "ws-billing", BaseURL: &hop.URL}
+				require.NoError(t, model.DB.Create(hopChannel).Error)
+				t.Cleanup(func() { require.NoError(t, model.DB.Delete(hopChannel).Error) })
+				chain = fmt.Sprintf(`"retry_channel_ids":[%d,%d]`, hopChannel.Id, retryChannel.Id)
+			}
 			retrySetting.Enabled = true
-			operation_setting.LoadErrorKeywordRetryRules(fmt.Sprintf(`[{"group":"default","channel_id":%d,"keywords":["context length"],"retry_channel_id":%d}]`, fixture.channel.Id, retryChannel.Id))
+			operation_setting.LoadErrorKeywordRetryRules(fmt.Sprintf(`[{"group":"default","channel_id":%d,"keywords":["context length"],%s}]`, fixture.channel.Id, chain))
 
 			request, err := http.NewRequest(http.MethodPost, fixture.gatewayURL+"/v1/responses", strings.NewReader(`{"model":"ws-billing","input":"hello"}`))
 			require.NoError(t, err)
@@ -1592,6 +1620,9 @@ func TestResponsesHTTPErrorKeywordRetry(t *testing.T) {
 
 			assert.Equal(t, int64(1), primaryAttempts.Load(), "the matching channel is not tried again")
 			assert.Equal(t, int64(1), retryAttempts.Load(), "the rule's retry channel is tried once")
+			if tc.hopStatus != 0 {
+				assert.Equal(t, int64(1), hopAttempts.Load(), "the chain's first channel is tried once before the next one")
+			}
 			assert.Equal(t, tc.retryStatus, response.StatusCode, string(body))
 			if tc.wantMessage != "" {
 				assert.Contains(t, string(body), tc.wantMessage)

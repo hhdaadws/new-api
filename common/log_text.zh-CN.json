@@ -415,6 +415,7 @@
   "error handling last response: %s, lastStreamData: [%s]": "处理最后一段流数据出错: %s, lastStreamData: [%s]",
   "error handling stream format: %s": "转换并发送流数据出错: %s",
   "error keyword retry skipped: retry channel #%d is missing, disabled, or cannot serve model %s": "错误关键词重试已跳过: 重试渠道 #%d 不存在、已禁用或不支持模型 %s",
+  "error keyword retry: channel #%d failed, retrying on channel #%d of the retry chain": "错误关键词重试: 渠道 #%d 失败，改用重试链路中的渠道 #%d 重试",
   "error keyword retry: channel #%d error matched %q, retrying on channel #%d": "错误关键词重试: 渠道 #%d 的报错命中关键词 %q，改用渠道 #%d 重试",
   "error marshalling chats: %s": "序列化聊天配置出错: %s",
   "error marshalling model ratio: %s": "序列化模型倍率出错: %s",

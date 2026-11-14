@@ -1,6 +1,7 @@
 package operation_setting
 
 import (
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -8,14 +9,19 @@ import (
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
-// ErrorKeywordRetryRule sends the retry of a failed attempt to RetryChannelID
-// when the attempt ran on ChannelID in Group and its error contains any of
-// Keywords, ignoring case.
+// ErrorKeywordRetryRule moves a failed attempt along a retry chain when the
+// attempt ran on ChannelID in Group and its error contains any of Keywords,
+// ignoring case. The next attempts run on RetryChannelIDs in order, one after
+// each failure, until one succeeds or the chain runs out.
 type ErrorKeywordRetryRule struct {
-	Group          string   `json:"group"`
-	ChannelID      int      `json:"channel_id"`
-	Keywords       []string `json:"keywords"`
-	RetryChannelID int      `json:"retry_channel_id"`
+	Group           string   `json:"group"`
+	ChannelID       int      `json:"channel_id"`
+	Keywords        []string `json:"keywords"`
+	RetryChannelIDs []int    `json:"retry_channel_ids"`
+	// RetryChannelID is the single retry channel of rules saved before retry
+	// chains. Parsing moves it into RetryChannelIDs, so loaded rules never
+	// carry it.
+	RetryChannelID int `json:"retry_channel_id,omitempty"`
 }
 
 type ErrorKeywordRetrySetting struct {
@@ -67,7 +73,8 @@ func LoadErrorKeywordRetryRules(value string) {
 }
 
 // ParseErrorKeywordRetryRules decodes and checks a rules option value. Group
-// names and keywords are trimmed and blank keywords are dropped.
+// names and keywords are trimmed, blank keywords are dropped, and the retry
+// channel of a rule saved before retry chains becomes a one-channel chain.
 func ParseErrorKeywordRetryRules(value string) ([]ErrorKeywordRetryRule, error) {
 	var rules []ErrorKeywordRetryRule
 	if err := common.UnmarshalJsonStr(value, &rules); err != nil {
@@ -80,11 +87,20 @@ func ParseErrorKeywordRetryRules(value string) ([]ErrorKeywordRetryRule, error) 
 		if rule.Group == "" {
 			return nil, common.NewMessage("Rule {{index}}: choose a group", position)
 		}
-		if rule.ChannelID <= 0 || rule.RetryChannelID <= 0 {
+		if len(rule.RetryChannelIDs) == 0 && rule.RetryChannelID != 0 {
+			rule.RetryChannelIDs = []int{rule.RetryChannelID}
+		}
+		rule.RetryChannelID = 0
+		if rule.ChannelID <= 0 || len(rule.RetryChannelIDs) == 0 || slices.ContainsFunc(rule.RetryChannelIDs, func(id int) bool { return id <= 0 }) {
 			return nil, common.NewMessage("Rule {{index}}: choose the channel and the retry channel", position)
 		}
-		if rule.ChannelID == rule.RetryChannelID {
+		if slices.Contains(rule.RetryChannelIDs, rule.ChannelID) {
 			return nil, common.NewMessage("Rule {{index}}: the retry channel must differ from the channel", position)
+		}
+		chain := slices.Clone(rule.RetryChannelIDs)
+		slices.Sort(chain)
+		if len(slices.Compact(chain)) != len(rule.RetryChannelIDs) {
+			return nil, common.NewMessage("Rule {{index}}: each retry channel can appear only once in the chain", position)
 		}
 		keywords := make([]string, 0, len(rule.Keywords))
 		for _, keyword := range rule.Keywords {

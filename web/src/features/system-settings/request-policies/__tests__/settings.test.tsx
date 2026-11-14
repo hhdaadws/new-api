@@ -505,7 +505,7 @@ describe('request policy settings', () => {
       { target: { value: ' context length \n\nContext Length\nquota' } }
     )
     await user.click(
-      within(dialog).getByRole('combobox', { name: 'Retry channel' })
+      within(dialog).getByRole('combobox', { name: 'Retry chain' })
     )
     await user.click(screen.getByRole('option', { name: '#2 Backup' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
@@ -525,7 +525,7 @@ describe('request policy settings', () => {
     expect(api.put).toHaveBeenNthCalledWith(1, '/api/option/', {
       key: 'error_keyword_retry.rules',
       value:
-        '[{"group":"default","channel_id":1,"keywords":["context length","quota"],"retry_channel_id":2}]',
+        '[{"group":"default","channel_id":1,"keywords":["context length","quota"],"retry_channel_ids":[2]}]',
     })
     expect(api.put).toHaveBeenNthCalledWith(2, '/api/option/', {
       key: 'error_keyword_retry.enabled',
@@ -547,7 +547,7 @@ describe('request policy settings', () => {
     await user.click(within(dialog).getByRole('combobox', { name: 'Channel' }))
     await user.click(screen.getByRole('option', { name: '#1 Primary' }))
     await user.click(
-      within(dialog).getByRole('combobox', { name: 'Retry channel' })
+      within(dialog).getByRole('combobox', { name: 'Retry chain' })
     )
     await user.click(screen.getByRole('option', { name: '#2 Backup' }))
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
@@ -563,6 +563,55 @@ describe('request policy settings', () => {
         'No retry rules yet. Add a rule to choose where a matching error is retried.'
       )
     ).toBeInTheDocument()
+  })
+
+  it('a retry chain keeps the order set in the dialog when saved', async () => {
+    settings['error_keyword_retry.rules'] = JSON.stringify([
+      {
+        group: 'default',
+        channel_id: 1,
+        keywords: ['quota'],
+        retry_channel_id: 2,
+      },
+    ])
+    const user = userEvent.setup()
+    await renderPolicies(
+      '/system-settings/request-policies/error-keyword-retry'
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Edit retry rule' })
+    )
+    const dialog = await screen.findByRole('dialog')
+    const chain = within(dialog).getByRole('list', { name: 'Retry chain' })
+    expect(within(chain).getByText('#2 Backup')).toBeVisible()
+    const picker = within(dialog).getByRole('combobox', { name: 'Retry chain' })
+    await user.click(picker)
+    expect(
+      screen.queryByRole('option', { name: '#2 Backup' })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: '#3 Spare' }))
+    await user.click(
+      within(chain).getByRole('button', { name: 'Move #3 Spare up' })
+    )
+    expect(
+      within(chain)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['1#3 Spare', '2#2 Backup'])
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    )
+    expect(screen.getByText('#3 Spare (Disabled) → #2 Backup')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledExactlyOnceWith('/api/option/', {
+        key: 'error_keyword_retry.rules',
+        value:
+          '[{"group":"default","channel_id":1,"keywords":["quota"],"retry_channel_ids":[3,2]}]',
+      })
+    )
   })
 
   it('choosing another group clears a channel outside that group', async () => {

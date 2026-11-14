@@ -38,6 +38,8 @@ export function policyLabel(t: TFunction, value: string): string {
       return t('Upstream error keyword matched')
     case 'error_keyword_matched':
       return t('Error keyword matched a retry rule')
+    case 'error_keyword_retry_next':
+      return t('Moved to the next channel of the retry chain')
     case 'error_keyword_retry_failed':
       return t('The retry channel of the rule failed')
     case 'session_rule_matched':

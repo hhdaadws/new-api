@@ -174,7 +174,7 @@ export function ErrorKeywordRetrySection(props: ErrorKeywordRetrySectionProps) {
         <p>{t('Source: global settings. Changes take effect after saving.')}</p>
         <p>
           {t(
-            'Rules are checked in order. The retry channel gets one extra attempt even when the retry budget is used up or the status code is not retried; if it fails too, its error is returned.'
+            "Rules are checked in order. The channels of the retry chain are tried one by one, even when the retry budget is used up or the status code is not retried; each failure moves to the next channel, and the last channel's error is returned when the chain runs out."
           )}
         </p>
       </div>

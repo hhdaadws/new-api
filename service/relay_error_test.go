@@ -396,6 +396,7 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 		{Id: 2, Name: "backup outside the group", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "vip", Models: "gpt-test"},
 		{Id: 3, Name: "disabled backup", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusManuallyDisabled, Group: "default", Models: "gpt-test"},
 		{Id: 4, Name: "backup without the model", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "other-model"},
+		{Id: 5, Name: "last backup", Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Group: "default", Models: "gpt-test"},
 	} {
 		require.NoError(t, channel.Insert())
 	}
@@ -410,6 +411,9 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 			{name: "missing retry channel", value: `[{"group":"default","channel_id":1,"keywords":["x"],"retry_channel_id":2},{"group":"default","channel_id":1,"keywords":["x"]}]`, key: "Rule {{index}}: choose the channel and the retry channel", index: 2},
 			{name: "retry on the same channel", value: `[{"group":"default","channel_id":1,"keywords":["x"],"retry_channel_id":1}]`, key: "Rule {{index}}: the retry channel must differ from the channel", index: 1},
 			{name: "only blank keywords", value: `[{"group":"default","channel_id":1,"keywords":[" ",""],"retry_channel_id":2}]`, key: "Rule {{index}}: enter at least one keyword", index: 1},
+			{name: "empty retry chain", value: `[{"group":"default","channel_id":1,"keywords":["x"],"retry_channel_ids":[]}]`, key: "Rule {{index}}: choose the channel and the retry channel", index: 1},
+			{name: "retry chain through the channel", value: `[{"group":"default","channel_id":1,"keywords":["x"],"retry_channel_ids":[2,1]}]`, key: "Rule {{index}}: the retry channel must differ from the channel", index: 1},
+			{name: "channel twice in the retry chain", value: `[{"group":"default","channel_id":1,"keywords":["x"],"retry_channel_ids":[2,5,2]}]`, key: "Rule {{index}}: each retry channel can appear only once in the chain", index: 1},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				err := model.UpdateOption(operation_setting.ErrorKeywordRetryRulesOptionKey, tc.value)
@@ -422,15 +426,21 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 			})
 		}
 		require.NoError(t, model.UpdateOption("error_keyword_retry.enabled", "true"))
+		// Rules saved before retry chains name a single retry channel.
 		require.NoError(t, model.UpdateOption(operation_setting.ErrorKeywordRetryRulesOptionKey, `[
 			{"group":"default","channel_id":1,"keywords":["Context Length"],"retry_channel_id":3},
 			{"group":" default ","channel_id":1,"keywords":[" context length ","","quota"],"retry_channel_id":2},
-			{"group":"default","channel_id":1,"keywords":["model busy"],"retry_channel_id":4}
+			{"group":"default","channel_id":1,"keywords":["model busy"],"retry_channel_id":4},
+			{"group":"default","channel_id":1,"keywords":["overloaded"],"retry_channel_ids":[3,2,5]}
 		]`))
 		assert.True(t, retrySetting.Enabled)
 		rules := operation_setting.ErrorKeywordRetryRules()
-		require.Len(t, rules, 3)
-		assert.Equal(t, operation_setting.ErrorKeywordRetryRule{Group: "default", ChannelID: 1, Keywords: []string{"context length", "quota"}, RetryChannelID: 2}, rules[1])
+		require.Len(t, rules, 4)
+		assert.Equal(t, operation_setting.ErrorKeywordRetryRule{Group: "default", ChannelID: 1, Keywords: []string{"context length", "quota"}, RetryChannelIDs: []int{2}}, rules[1])
+		assert.Equal(t, operation_setting.ErrorKeywordRetryRule{Group: "default", ChannelID: 1, Keywords: []string{"overloaded"}, RetryChannelIDs: []int{3, 2, 5}}, rules[3])
+		saved, err := common.Marshal(rules[1])
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"group":"default","channel_id":1,"keywords":["context length","quota"],"retry_channel_ids":[2]}`, string(saved), "loaded rules carry only the retry chain")
 	})
 
 	upstream := func(message string, status int, options ...types.NewAPIErrorOptions) *types.NewAPIError {
@@ -484,24 +494,79 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 			param.IncreaseRetry()
 			assert.True(t, redirected)
 			assert.Equal(t, PolicyDecision{Action: "stop", Reason: "error_keyword_retry_failed", Source: "error_keyword_rule"}, decision)
-			assert.False(t, param.CanAttempt(), "the retry channel's failure ends the request")
+			assert.False(t, param.CanAttempt(), "the failure of the chain's last channel ends the request")
 		})
 	}
 
+	t.Run("a redirected request walks the retry chain until it runs out", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		param := &RetryParam{Ctx: c, TokenGroup: "default", ModelName: "gpt-test", Retry: common.GetPointer(0)}
+		next := func() int {
+			assert.True(t, param.CanAttempt(), "chain attempts run whatever the retry budget allows")
+			channel, group, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			assert.Equal(t, "default", group)
+			return channel.Id
+		}
+
+		decision, redirected := param.RedirectOnErrorKeyword("default", 1, upstream("model overloaded", http.StatusServiceUnavailable))
+		param.IncreaseRetry()
+		require.True(t, redirected)
+		assert.Equal(t, PolicyDecision{Action: "retry", Reason: "error_keyword_matched", Source: "error_keyword_rule"}, decision)
+		assert.Equal(t, 2, next(), "the disabled first chain channel is skipped")
+
+		// A channel request timeout is a gateway-local error that no rule
+		// matches, yet a chain channel that times out still moves on.
+		timeout := types.NewErrorWithStatusCode(errors.New("channel request timed out"), types.ErrorCodeUpstreamTimeout, http.StatusGatewayTimeout)
+		decision, redirected = param.RedirectOnErrorKeyword("default", 2, timeout)
+		param.IncreaseRetry()
+		require.True(t, redirected)
+		assert.Equal(t, PolicyDecision{Action: "retry", Reason: "error_keyword_retry_next", Source: "error_keyword_rule"}, decision, "a chain channel's failure moves on without a keyword")
+		assert.Equal(t, 5, next())
+
+		decision, redirected = param.RedirectOnErrorKeyword("default", 5, upstream("model overloaded", http.StatusServiceUnavailable))
+		param.IncreaseRetry()
+		require.True(t, redirected)
+		assert.Equal(t, PolicyDecision{Action: "stop", Reason: "error_keyword_retry_failed", Source: "error_keyword_rule"}, decision)
+		assert.False(t, param.CanAttempt(), "the request stops when the chain runs out")
+	})
+
+	t.Run("an error marked not retryable ends a request on its retry chain", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		param := &RetryParam{Ctx: c, TokenGroup: "default", ModelName: "gpt-test", Retry: common.GetPointer(0)}
+		_, redirected := param.RedirectOnErrorKeyword("default", 1, upstream("model overloaded", http.StatusServiceUnavailable))
+		require.True(t, redirected)
+		param.IncreaseRetry()
+		channel, _, err := CacheGetRandomSatisfiedChannel(param)
+		require.NoError(t, err)
+
+		decision, redirected := param.RedirectOnErrorKeyword("default", channel.Id, upstream("stream interrupted", http.StatusBadGateway, types.ErrOptionWithSkipRetry()))
+		param.IncreaseRetry()
+		require.True(t, redirected)
+		assert.Equal(t, PolicyDecision{Action: "stop", Reason: "error_keyword_retry_failed", Source: "error_keyword_rule"}, decision)
+		assert.False(t, param.CanAttempt())
+	})
+
 	t.Run("users read only the outcome of a redirect and admins read the redirected error in it", func(t *testing.T) {
 		original := upstream("This model's maximum context length is 8192 tokens", http.StatusBadRequest)
-		wantDetails := map[string]any{
+		originalDetails := map[string]any{
 			"channel_id": float64(1), "keyword": "context length", "status_code": float64(http.StatusBadRequest),
 			"error_type": "openai_error", "error_code": "upstream_code", "message": "This model's maximum context length is 8192 tokens",
 		}
-		redirectedRequest := func(t *testing.T) *gin.Context {
+		wantDetails := []any{originalDetails}
+		// redirectedRequest runs the first attempt of a request whose error the
+		// rules redirect, up to the start of the next attempt.
+		redirectedRequest := func(t *testing.T, err *types.NewAPIError) (*gin.Context, *RetryParam) {
 			require.NoError(t, database.Where("1 = 1").Delete(&model.Log{}).Error)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 			param := &RetryParam{Ctx: c, TokenGroup: "default", ModelName: "gpt-test", Retry: common.GetPointer(0)}
-			_, redirected := param.RedirectOnErrorKeyword("default", 1, original)
+			_, redirected := param.RedirectOnErrorKeyword("default", 1, err)
 			require.True(t, redirected)
-			ProcessChannelError(c, types.ChannelError{ChannelId: 1}, original, nil)
-			return c
+			ProcessChannelError(c, types.ChannelError{ChannelId: 1}, err, nil)
+			_, _, selectErr := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, selectErr)
+			return c, param
 		}
 		adminDetails := func(t *testing.T, other string) any {
 			var parsed struct {
@@ -512,7 +577,7 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 		}
 
 		t.Run("a failed retry logs only its own error", func(t *testing.T) {
-			c := redirectedRequest(t)
+			c, _ := redirectedRequest(t, original)
 			ProcessChannelError(c, types.ChannelError{ChannelId: 2}, upstream("quota exceeded", http.StatusTooManyRequests), nil)
 			WriteHeldErrorLog(c)
 
@@ -530,7 +595,7 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 		})
 
 		t.Run("a successful retry carries the redirected error in its log", func(t *testing.T) {
-			c := redirectedRequest(t)
+			c, _ := redirectedRequest(t, original)
 			other := model.NewLogOther()
 			AppendRelayLogAdminInfo(c, nil, other)
 			WriteHeldErrorLog(c)
@@ -542,7 +607,7 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 		})
 
 		t.Run("a request that ends without a later log writes the held error log once", func(t *testing.T) {
-			c := redirectedRequest(t)
+			c, _ := redirectedRequest(t, original)
 			WriteHeldErrorLog(c)
 			WriteHeldErrorLog(c)
 
@@ -551,6 +616,55 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 			require.Len(t, logs, 1)
 			assert.Equal(t, 1, logs[0].ChannelId)
 			assert.Equal(t, "status_code=400, This model's maximum context length is 8192 tokens", logs[0].Content)
+			assert.Nil(t, adminDetails(t, logs[0].Other))
+		})
+
+		chainHop := upstream("bad gateway", http.StatusBadGateway)
+		chainHopDetails := map[string]any{
+			"channel_id": float64(2), "status_code": float64(http.StatusBadGateway),
+			"error_type": "openai_error", "error_code": "upstream_code", "message": "bad gateway",
+		}
+		overloaded := upstream("model overloaded", http.StatusServiceUnavailable)
+		overloadedDetails := map[string]any{
+			"channel_id": float64(1), "keyword": "overloaded", "status_code": float64(http.StatusServiceUnavailable),
+			"error_type": "openai_error", "error_code": "upstream_code", "message": "model overloaded",
+		}
+		// chainedRequest continues a redirected request with a failure on the
+		// chain's first usable channel, which moves it to the next one.
+		chainedRequest := func(t *testing.T) (*gin.Context, *RetryParam) {
+			c, param := redirectedRequest(t, overloaded)
+			decision, redirected := param.RedirectOnErrorKeyword("default", 2, chainHop)
+			require.True(t, redirected)
+			require.Equal(t, "retry", decision.Action)
+			ProcessChannelError(c, types.ChannelError{ChannelId: 2}, chainHop, nil)
+			return c, param
+		}
+
+		t.Run("the last chain attempt's error log carries every redirected error in order", func(t *testing.T) {
+			c, param := chainedRequest(t)
+			channel, _, err := CacheGetRandomSatisfiedChannel(param)
+			require.NoError(t, err)
+			require.Equal(t, 5, channel.Id)
+			ProcessChannelError(c, types.ChannelError{ChannelId: 5}, upstream("quota exceeded", http.StatusTooManyRequests), nil)
+			WriteHeldErrorLog(c)
+
+			var logs []model.Log
+			require.NoError(t, database.Find(&logs).Error)
+			require.Len(t, logs, 1, "users read only the last attempt's error")
+			assert.Equal(t, 5, logs[0].ChannelId)
+			assert.Equal(t, []any{overloadedDetails, chainHopDetails}, adminDetails(t, logs[0].Other))
+		})
+
+		t.Run("a request that ends during the chain writes only the last held error log", func(t *testing.T) {
+			c, _ := chainedRequest(t)
+			WriteHeldErrorLog(c)
+
+			var logs []model.Log
+			require.NoError(t, database.Find(&logs).Error)
+			require.Len(t, logs, 1)
+			assert.Equal(t, 2, logs[0].ChannelId)
+			assert.Equal(t, "status_code=502, bad gateway", logs[0].Content)
+			assert.Equal(t, []any{overloadedDetails}, adminDetails(t, logs[0].Other))
 		})
 	})
 

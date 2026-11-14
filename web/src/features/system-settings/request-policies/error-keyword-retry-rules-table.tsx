@@ -44,7 +44,7 @@ export function ErrorKeywordRetryRulesTable(
   const { t } = useTranslation()
 
   // A rule keeps its channel ids when the channel list is unavailable, and a
-  // disabled retry channel is shown because the rule is skipped while it is.
+  // disabled retry channel is shown because the chain skips it while it is.
   const channelLabel = (id: number) => {
     const channel = props.channelsById.get(id)
     if (!channel) return `#${id}`
@@ -94,11 +94,11 @@ export function ErrorKeywordRetryRulesTable(
           ),
         },
         {
-          id: 'retry-channel',
-          header: t('Retry channel'),
+          id: 'retry-chain',
+          header: t('Retry chain'),
           cell: (rule) => (
             <TruncatedCell tabIndex={0}>
-              {channelLabel(rule.retry_channel_id)}
+              {rule.retry_channel_ids.map(channelLabel).join(' → ')}
             </TruncatedCell>
           ),
         },
