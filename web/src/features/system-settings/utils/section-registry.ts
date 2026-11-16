@@ -96,9 +96,13 @@ export function createSectionRegistry<
   ]
 
   /**
-   * Get navigation items for sidebar, omitting sections the user cannot open
+   * Get sidebar items with optional badges, omitting inaccessible sections
    */
-  function getSectionNavItems(t: TFunction, user?: AuthUser | null) {
+  function getSectionNavItems(
+    t: TFunction,
+    user?: AuthUser | null,
+    badges?: Partial<Record<SectionId, string>>
+  ) {
     return sections
       .filter((section) => canAccessSettingsSection(section, user))
       .map((section) => ({
@@ -107,6 +111,7 @@ export function createSectionRegistry<
           urlStyle === 'path'
             ? `${basePath}/${section.id}`
             : `${basePath}?section=${section.id}`,
+        badge: badges?.[section.id as SectionId],
       }))
   }
 

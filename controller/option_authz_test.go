@@ -25,6 +25,9 @@ func TestUpdateOptionKeepsRootOnlyKeysFromAdmins(t *testing.T) {
 		{name: "sign-in switch", key: "PasswordLoginEnabled", role: common.RoleAdminUser, want: http.StatusForbidden},
 		{name: "OAuth provider", key: "oidc.client_id", role: common.RoleAdminUser, want: http.StatusForbidden},
 		{name: "outbound mail", key: "SMTPServer", role: common.RoleAdminUser, want: http.StatusForbidden},
+		{name: "email provider", key: "EmailProvider", role: common.RoleAdminUser, want: http.StatusForbidden},
+		{name: "Resend sender", key: "ResendFrom", role: common.RoleAdminUser, want: http.StatusForbidden},
+		{name: "merchant private key", key: "payment_setting.epay_merchant_private_key", role: common.RoleAdminUser, want: http.StatusForbidden},
 		{name: "public address", key: "ServerAddress", role: common.RoleAdminUser, want: http.StatusForbidden},
 		{name: "PushPlus alert recipients", key: "channel_error_alert.pushplus_tokens", role: common.RoleAdminUser, want: http.StatusForbidden},
 		// The invalid value is rejected by option validation, which proves the

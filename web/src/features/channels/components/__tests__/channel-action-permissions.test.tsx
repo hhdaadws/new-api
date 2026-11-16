@@ -17,6 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import type { Row } from '@tanstack/react-table'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -93,6 +100,23 @@ function renderInChannels(children: ReactNode) {
       <ChannelsProvider>{children}</ChannelsProvider>
     </QueryClientProvider>
   )
+}
+
+async function renderChannelToolbar() {
+  const root = createRootRoute()
+  const auth = createRoute({ getParentRoute: () => root, id: '_authenticated' })
+  const channelsRoute = createRoute({
+    getParentRoute: () => auth,
+    path: 'channels/',
+    component: ChannelsPrimaryButtons,
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([auth.addChildren([channelsRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/channels/'] }),
+  })
+  await router.load()
+  renderInChannels(<RouterProvider router={router} />)
+  await screen.findByRole('button', { name: 'More actions' })
 }
 
 function SelectableChannels() {
@@ -241,7 +265,7 @@ describe('channel bulk actions', () => {
 describe('channel toolbar menu', () => {
   test('a read-only admin does not get balance, upstream, or repair actions', async () => {
     signInAdmin({ read: true })
-    renderInChannels(<ChannelsPrimaryButtons />)
+    await renderChannelToolbar()
 
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
 
@@ -260,7 +284,7 @@ describe('channel toolbar menu', () => {
 
   test('an admin with channel:operate and channel:write gets those actions', async () => {
     signInAdmin({ read: true, operate: true, write: true })
-    renderInChannels(<ChannelsPrimaryButtons />)
+    await renderChannelToolbar()
 
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
 

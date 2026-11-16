@@ -19,6 +19,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/request_plugin_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
@@ -43,7 +44,8 @@ func isSecretOptionKey(key string) bool {
 		strings.HasSuffix(key, "Secret") ||
 		strings.HasSuffix(key, "Key") ||
 		strings.HasSuffix(key, "secret") ||
-		strings.HasSuffix(key, "api_key")
+		strings.HasSuffix(key, "api_key") ||
+		strings.HasSuffix(key, "private_key")
 }
 
 var rootOnlyOptionKeys = []string{
@@ -51,11 +53,12 @@ var rootOnlyOptionKeys = []string{
 	"ServerAddress", "WorkerUrl", "WorkerAllowHttpImageRequestEnabled",
 	"PasswordLoginEnabled", "PasswordRegisterEnabled", "RegisterEnabled",
 	"EmailVerificationEnabled", "EmailDomainRestrictionEnabled", "EmailAliasRestrictionEnabled", "EmailDomainWhitelist",
+	"EmailProvider",
 }
 
 var rootOnlyOptionPrefixes = []string{
 	"Epay", "Stripe", "Creem", "Waffo", "payment_setting.",
-	"SMTP", "GitHub", "LinuxDO", "WeChat", "Telegram", "Turnstile",
+	"SMTP", "Resend", "GitHub", "LinuxDO", "WeChat", "Telegram", "Turnstile",
 	"oidc.", "discord.", "telegram.", "passkey.",
 	"fetch_setting.", "performance_setting.",
 }
@@ -124,7 +127,7 @@ func GetOptions(c *gin.Context) {
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
-		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" {
+		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -139,6 +142,9 @@ func GetOptions(c *gin.Context) {
 			optionValues[k] = value
 		}
 	}
+	options = append(options, &model.Option{
+		Key: "ResendKeyConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.OptionMap["ResendApiKey"]) != ""),
+	})
 	common.OptionMapRWMutex.Unlock()
 	// Display the same effective expressions used by pricing and settlement,
 	// including built-in defaults absent from persisted administrator options.
@@ -255,6 +261,11 @@ func UpdateOption(c *gin.Context) {
 	default:
 		if isPaymentComplianceOptionKey(option.Key) {
 			common.ApiErrorT(c, "Compliance confirmation fields cannot be changed through the general settings API")
+			return
+		}
+		// The request plugin API validates each instance config.
+		if option.Key == request_plugin_setting.InstancesOption {
+			common.ApiErrorT(c, "Request plugin instances cannot be changed through the general settings API")
 			return
 		}
 	}

@@ -59,7 +59,10 @@ import {
 } from '@/lib/admin-permissions'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { MODEL_FETCHABLE_TYPES } from '../constants'
+import {
+  useChannelBalanceQueryable,
+  useChannelModelFetchable,
+} from '../hooks/use-task-plugin-option'
 import {
   channelsQueryKeys,
   handleDeleteChannel,
@@ -80,6 +83,8 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const layout = useContext(ChannelRowActionsLayoutContext)
   const channel = row.original
+  const modelFetchable = useChannelModelFetchable(channel)
+  const balanceQueryable = useChannelBalanceQueryable(channel)
   const { setOpen, setCurrentRow, upstream } = useChannels()
   const queryClient = useQueryClient()
   const currentUser = useAuthStore((s) => s.auth.user)
@@ -297,7 +302,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           )}
 
           {/* Query Balance */}
-          {canOperate && (
+          {canOperate && balanceQueryable && (
             <DropdownMenuItem onClick={handleQueryBalance}>
               {t('Query Balance')}
               <DropdownMenuShortcut>
@@ -317,7 +322,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           )}
 
           {/* Detect Upstream Updates (only for fetchable channel types) */}
-          {canOperate && MODEL_FETCHABLE_TYPES.has(channel.type) && (
+          {canOperate && modelFetchable && (
             <DropdownMenuItem
               onClick={() => upstream.detectChannelUpdates(channel)}
             >

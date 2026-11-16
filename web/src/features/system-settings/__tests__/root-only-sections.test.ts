@@ -57,7 +57,7 @@ const ROOT_ONLY_NAV_TITLES = [
   'Payment Gateway',
   'Model Deployment',
   'SSRF Protection',
-  'SMTP Email',
+  'Email & Notifications',
   'Worker Proxy',
   'Log Maintenance',
   'Performance',
@@ -65,7 +65,7 @@ const ROOT_ONLY_NAV_TITLES = [
 
 function visibleNav(user: AuthUser) {
   useAuthStore.getState().auth.setUser(user)
-  const [group] = SYSTEM_SETTINGS_VIEW.getNavGroups(i18next.t)
+  const [group] = SYSTEM_SETTINGS_VIEW.getNavGroups(i18next.t, {})
   return {
     categories: group.items.map((item) => item.title),
     sections: group.items.flatMap(
@@ -125,7 +125,7 @@ describe('root-only system settings sections', () => {
         'System Information',
         'Quota Settings',
         'Rate Limiting',
-        'Monitoring & Alerts',
+        'Model performance metrics',
         'Upstream error interception',
       ])
     )

@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -129,7 +130,11 @@ func RecordChannelErrorForAlert(channelError types.ChannelError, err *types.NewA
 		if runes := []rune(reason); len(runes) > channelErrorAlertReasonMax {
 			reason = string(runes[:channelErrorAlertReasonMax]) + "..."
 		}
-		lang := RootUserLanguage()
+		lang := ""
+		var root model.User
+		if err := model.DB.Select("setting").Where("role = ?", common.RoleRootUser).First(&root).Error; err == nil {
+			lang = root.GetSetting().Language
+		}
 		params := map[string]any{
 			"Name":      channelName,
 			"Id":        channelId,

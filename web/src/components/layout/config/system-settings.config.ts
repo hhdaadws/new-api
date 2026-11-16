@@ -38,7 +38,12 @@ import { getSecuritySectionNavItems } from '@/features/system-settings/security/
 import { getSiteSectionNavItems } from '@/features/system-settings/site/section-registry.tsx'
 import { useAuthStore } from '@/stores/auth-store'
 
-import type { NavCollapsible, NavGroup, SidebarView } from '../types'
+import type {
+  NavCollapsible,
+  NavGroup,
+  SidebarBadges,
+  SidebarView,
+} from '../types'
 
 /**
  * Sidebar nav groups for the System Settings nested view.
@@ -50,7 +55,10 @@ import type { NavCollapsible, NavGroup, SidebarView } from '../types'
  * Root-only sections are filtered per user; categories left without any
  * section (e.g. Authentication for non-root admins) are dropped.
  */
-function getSystemSettingsNavGroups(t: TFunction): NavGroup[] {
+function getSystemSettingsNavGroups(
+  t: TFunction,
+  badges: SidebarBadges
+): NavGroup[] {
   const user = useAuthStore.getState().auth.user
   const categories: NavCollapsible[] = [
     {
@@ -66,7 +74,10 @@ function getSystemSettingsNavGroups(t: TFunction): NavGroup[] {
     {
       title: t('Billing & Payment'),
       icon: CreditCard,
-      items: getBillingSectionNavItems(t, user),
+      badge: badges.modelPricing,
+      items: getBillingSectionNavItems(t, user, {
+        'model-pricing': badges.modelPricing,
+      }),
     },
     {
       title: t('Models'),

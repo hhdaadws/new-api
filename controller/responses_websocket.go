@@ -127,6 +127,6 @@ func ResponsesWebSocket(c *gin.Context) {
 			apiError = intercepted
 		}
 		apiError.SetMessage(common.MessageWithRequestId(apiError.Error(), requestID))
-		helper.WssError(c, ws, apiError.ToOpenAIError())
+		helper.WssError(c, ws, apiError.ToOpenAIError(common.UpstreamAddresses(c)...))
 	}
 }
