@@ -314,6 +314,7 @@ func TestUpstreamErrorInterception(t *testing.T) {
 		{name: "no keyword", enabled: true, err: upstreamJSON("rate limited", http.StatusTooManyRequests), want: false},
 		{name: "disabled", enabled: false, err: upstreamJSON("upstream vendor", http.StatusTooManyRequests), want: false},
 		{name: "gateway local error never matches", enabled: true, err: types.NewError(errors.New("upstream vendor"), types.ErrorCodeInvalidRequest), want: false},
+		{name: "upstream gateway error with a local code matches", enabled: true, err: types.WithOpenAIError(types.OpenAIError{Message: "Upstream Vendor has no available channel", Type: "new_api_error", Code: string(types.ErrorCodeModelNotFound)}, http.StatusServiceUnavailable), want: true},
 		{name: "channel error never matches", enabled: true, err: types.NewError(errors.New("upstream vendor"), types.ErrorCodeChannelNoAvailableKey), want: false},
 		{name: "nil error", enabled: true, want: false},
 	} {
@@ -529,6 +530,7 @@ func TestErrorKeywordRetryRules(t *testing.T) {
 		{name: "retry channel without the model is skipped", group: "default", channelID: 1, err: upstream("model busy", http.StatusServiceUnavailable)},
 		{name: "error marked not retryable is never redirected", group: "default", channelID: 1, err: upstream("context length", http.StatusInternalServerError, types.ErrOptionWithSkipRetry())},
 		{name: "gateway local error is never redirected", group: "default", channelID: 1, err: types.NewError(errors.New("context length"), types.ErrorCodeInvalidRequest)},
+		{name: "upstream gateway error with a local code redirects", group: "default", channelID: 1, err: types.WithOpenAIError(types.OpenAIError{Message: "No available channel: context length", Type: "new_api_error", Code: string(types.ErrorCodeModelNotFound)}, http.StatusServiceUnavailable), redirect: true},
 		{name: "pinned channel is never redirected", group: "default", channelID: 1, err: upstream("context length", http.StatusBadRequest), setup: func(c *gin.Context) {
 			GetChannelConstraints(c).AddPin(dto.ChannelPin{ChannelId: 1, Source: dto.PinSourceToken, Rank: dto.PinRankToken, RetryMode: dto.PinRetrySingleAttempt})
 		}},

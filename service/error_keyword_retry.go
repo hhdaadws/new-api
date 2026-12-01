@@ -230,7 +230,7 @@ func (p *RetryParam) RedirectOnErrorKeyword(group string, channelID int, err *ty
 		types.IsSkipRetryError(err) || ShouldSkipRetryAfterChannelAffinityFailure(p.Ctx)
 	if !blocked {
 		code := err.GetErrorCode()
-		_, local := gatewayLocalErrorCodes[code]
+		local := isGatewayLocalError(err)
 		// A channel request timeout is the gateway's own error, so it never
 		// matches a rule, but on a retry chain it is a failure like any other.
 		blocked = local && (redirect == nil || code != types.ErrorCodeUpstreamTimeout)

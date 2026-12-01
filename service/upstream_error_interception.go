@@ -10,6 +10,8 @@ import (
 
 // gatewayLocalErrorCodes are produced by the gateway itself rather than read
 // from an upstream response, so upstream error interception never rewrites them.
+// Use isGatewayLocalError: an upstream that is itself a gateway answers with
+// the same codes.
 var gatewayLocalErrorCodes = map[types.ErrorCode]struct{}{
 	types.ErrorCodeInvalidRequest:             {},
 	types.ErrorCodeSensitiveWordsDetected:     {},
@@ -29,6 +31,18 @@ var gatewayLocalErrorCodes = map[types.ErrorCode]struct{}{
 	types.ErrorCodeInsufficientUserQuota:      {},
 	types.ErrorCodePreConsumeTokenQuotaFailed: {},
 	types.ErrorCodeUpstreamTimeout:            {},
+}
+
+// isGatewayLocalError reports whether err is one of the gateway's own errors.
+// The code alone is not enough: an upstream gateway of the same kind answers
+// with codes such as model_not_found, and the parsed upstream error keeps its
+// code but carries an upstream error type.
+func isGatewayLocalError(err *types.NewAPIError) bool {
+	if err.GetErrorType() != types.ErrorTypeNewAPIError {
+		return false
+	}
+	_, local := gatewayLocalErrorCodes[err.GetErrorCode()]
+	return local
 }
 
 // matchUpstreamErrorKeywordText reports the first configured keyword found in
@@ -55,7 +69,7 @@ func MatchUpstreamErrorKeyword(err *types.NewAPIError) bool {
 	if types.IsChannelError(err) || IsViolationFeeCode(code) {
 		return false
 	}
-	if _, local := gatewayLocalErrorCodes[code]; local {
+	if isGatewayLocalError(err) {
 		return false
 	}
 	// Clients receive the type and code of an upstream error along with its
