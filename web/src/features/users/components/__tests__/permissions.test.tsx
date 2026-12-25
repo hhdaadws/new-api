@@ -43,7 +43,11 @@ const label = "View other accounts' audit logs"
 const description =
   'View audit records from user and admin roles. Root records are always excluded.'
 
-function renderPermissions(viewerRole: number, allowed?: boolean) {
+function renderPermissions(
+  viewerRole: number,
+  allowed?: boolean,
+  showBilling?: boolean
+) {
   useAuthStore
     .getState()
     .auth.setUser({ id: 1, username: 'operator', role: viewerRole })
@@ -92,6 +96,7 @@ function renderPermissions(viewerRole: number, allowed?: boolean) {
         success: true,
         data: {
           ...target,
+          show_billing: showBilling,
           admin_permissions:
             allowed === undefined ? {} : { audit: { read: allowed } },
         },
@@ -170,6 +175,32 @@ it.each([undefined, true])(
   }
 )
 
+it.each([undefined, false])(
+  'root can change billing visibility for an administrator (previous=%s)',
+  async (previous) => {
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    renderPermissions(100, true, previous)
+    await screen.findByDisplayValue('Managed admin')
+    const toggle = screen.getByRole('switch', {
+      name: 'Show rates and costs to this user',
+    })
+    expect(toggle).toHaveAttribute('aria-checked', String(previous !== false))
+    toggle.focus()
+    await userEvent.keyboard(' ')
+    expect(toggle).toHaveAttribute('aria-checked', String(previous === false))
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        '/api/user/',
+        expect.objectContaining({ id: 2, show_billing: previous === false }),
+        {}
+      )
+    )
+  }
+)
+
 it('root saving an administrator without changing permissions or password does not verify', async () => {
   const put = vi
     .spyOn(api, 'put')
@@ -186,6 +217,7 @@ it('root saving an administrator without changing permissions or password does n
       {}
     )
   )
+  expect(put.mock.calls[0][1]).not.toHaveProperty('show_billing')
   expect(put.mock.calls[0][1]).not.toHaveProperty('admin_permissions')
   expect(get).not.toHaveBeenCalledWith('/api/verify/methods', expect.anything())
 })

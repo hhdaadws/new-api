@@ -59,7 +59,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/oauth/telegram/bind/:flow_token", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.TelegramLegacyAuth)
 		// Standard OAuth providers (GitHub, Discord, OIDC, LinuxDO, Telegram) - unified route
 		apiRouter.GET("/oauth/:provider", middleware.CriticalRateLimit(), middleware.DisableCache(), middleware.TryUserAuth(), controller.HandleOAuth)
-		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), controller.GetRatioConfig)
+		apiRouter.GET("/ratio_config", middleware.CriticalRateLimit(), middleware.TryUserAuth(), controller.RequireBillingVisibility, controller.GetRatioConfig)
 
 		apiRouter.POST("/stripe/webhook", anonymousRequestBodyLimit, controller.StripeWebhook)
 		apiRouter.POST("/creem/webhook", anonymousRequestBodyLimit, controller.CreemWebhook)
@@ -88,7 +88,7 @@ func SetApiRouter(router *gin.Engine) {
 			//userRoute.POST("/tokenlog", middleware.CriticalRateLimit(), controller.TokenLog)
 			userRoute.POST("/epay/notify", anonymousRequestBodyLimit, controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
-			userRoute.GET("/groups", controller.GetUserGroups)
+			userRoute.GET("/groups", middleware.TryUserAuth(), controller.GetUserGroups)
 
 			selfRoute := userRoute.Group("/")
 			selfRoute.Use(middleware.DisableCache(), middleware.UserAuth())
@@ -225,14 +225,14 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.GET("/request_policy", settingRead, controller.GetRequestPolicy)
 			optionRoute.PATCH("/request_policy", settingWrite, controller.UpdateRequestPolicy)
 			optionRoute.PUT("/", settingWrite, controller.UpdateOption)
-			optionRoute.GET("/model_pricing", settingRead, controller.GetModelPricingConfig)
-			optionRoute.GET("/model_pricing/issues", settingRead, controller.GetModelPricingIssues)
-			optionRoute.PATCH("/model_pricing", settingWrite, controller.UpdateModelPricingConfig)
-			optionRoute.POST("/model_pricing/convert", settingRead, controller.PreviewModelPricingConversion)
-			optionRoute.POST("/model_pricing/preview", settingRead, controller.PreviewModelPricing)
+			optionRoute.GET("/model_pricing", settingRead, controller.RequireBillingVisibility, controller.GetModelPricingConfig)
+			optionRoute.GET("/model_pricing/issues", settingRead, controller.RequireBillingVisibility, controller.GetModelPricingIssues)
+			optionRoute.PATCH("/model_pricing", settingWrite, controller.RequireBillingVisibility, controller.UpdateModelPricingConfig)
+			optionRoute.POST("/model_pricing/convert", settingRead, controller.RequireBillingVisibility, controller.PreviewModelPricingConversion)
+			optionRoute.POST("/model_pricing/preview", settingRead, controller.RequireBillingVisibility, controller.PreviewModelPricing)
 			optionRoute.GET("/channel_affinity_cache", settingRead, controller.GetChannelAffinityCacheStats)
 			optionRoute.DELETE("/channel_affinity_cache", settingWrite, controller.ClearChannelAffinityCache)
-			optionRoute.POST("/rest_model_ratio", settingWrite, controller.ResetModelRatio)
+			optionRoute.POST("/rest_model_ratio", settingWrite, controller.RequireBillingVisibility, controller.ResetModelRatio)
 		}
 		rootOptionRoute := apiRouter.Group("/option")
 		rootOptionRoute.Use(middleware.RootAuth())

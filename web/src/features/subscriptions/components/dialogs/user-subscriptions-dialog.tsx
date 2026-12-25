@@ -48,6 +48,7 @@ import {
   SheetDescription,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getServerMessage } from '@/lib/server-error-message'
@@ -106,6 +107,7 @@ function SubscriptionStatusBadge(props: {
 }
 
 export function UserSubscriptionsDialog(props: Props) {
+  const showBilling = useShowBilling()
   const { t } = useTranslation()
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -338,6 +340,9 @@ export function UserSubscriptionsDialog(props: Props) {
                   cell: (record) => {
                     const sub = record.subscription
                     const total = Number(sub.amount_total || 0)
+                    if (!showBilling) {
+                      return total > 0 ? formatQuota(total) : t('Unlimited')
+                    }
                     const used = Number(sub.amount_used || 0)
                     return total > 0
                       ? `${formatQuota(used)}/${formatQuota(total)}`

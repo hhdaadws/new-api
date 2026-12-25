@@ -56,6 +56,7 @@ import type {
   PlanRecord,
   UserSubscriptionRecord,
 } from '@/features/subscriptions/types'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -100,6 +101,7 @@ export function SubscriptionPlansCard({
   userQuota,
   onPurchaseSuccess,
 }: SubscriptionPlansCardProps) {
+  const showBilling = useShowBilling()
   const { t } = useTranslation()
 
   const [plans, setPlans] = useState<PlanRecord[]>([])
@@ -480,33 +482,40 @@ export function SubscriptionPlansCard({
                           {new Date(nextResetTime * 1000).toLocaleString()}
                         </div>
                       )}
-                      <div className='text-muted-foreground mt-1'>
-                        {t('Total Quota')}:{' '}
-                        {totalAmount > 0 ? (
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={<span className='cursor-help' />}
-                            >
-                              {formatQuota(usedAmount)}/
-                              {formatQuota(totalAmount)} · {t('Remaining')}{' '}
-                              {formatQuota(remainAmount)}
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              {t('Raw Quota')}: {usedAmount}/{totalAmount} ·{' '}
-                              {t('Remaining')} {remainAmount}
-                            </TooltipContent>
-                          </Tooltip>
-                        ) : (
-                          t('Unlimited')
-                        )}
-                        {totalAmount > 0 && (
-                          <span className='ml-2'>
-                            {t('Used')} {usagePercent}%
-                          </span>
-                        )}
-                      </div>
-                      {totalAmount > 0 && isActive && (
-                        <Progress value={usagePercent} className='mt-2 h-1.5' />
+                      {showBilling && (
+                        <>
+                          <div className='text-muted-foreground mt-1'>
+                            {t('Total Quota')}:{' '}
+                            {totalAmount > 0 ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={<span className='cursor-help' />}
+                                >
+                                  {formatQuota(usedAmount)}/
+                                  {formatQuota(totalAmount)} · {t('Remaining')}{' '}
+                                  {formatQuota(remainAmount)}
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {t('Raw Quota')}: {usedAmount}/{totalAmount} ·{' '}
+                                  {t('Remaining')} {remainAmount}
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              t('Unlimited')
+                            )}
+                            {totalAmount > 0 && (
+                              <span className='ml-2'>
+                                {t('Used')} {usagePercent}%
+                              </span>
+                            )}
+                          </div>
+                          {totalAmount > 0 && isActive && (
+                            <Progress
+                              value={usagePercent}
+                              className='mt-2 h-1.5'
+                            />
+                          )}
+                        </>
                       )}
                     </div>
                   )

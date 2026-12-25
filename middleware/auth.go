@@ -518,6 +518,7 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			return
 		}
 
+		common.SetContextKey(c, constant.ContextKeyUserSetting, userCache.GetSetting())
 		c.Set("id", token.UserId)
 		c.Set("token_id", token.Id)
 		c.Set("token_key", token.Key)

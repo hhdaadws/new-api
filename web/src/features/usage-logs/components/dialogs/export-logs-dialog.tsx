@@ -57,7 +57,7 @@ export function ExportLogsDialog(props: ExportLogsDialogProps) {
   const { t } = useTranslation()
   const routeSearch = route.useSearch()
   const searchParams = props.search ?? routeSearch
-  const { canManageScope, isAdminView } = useLogsViewScope()
+  const { canManageScope, isAdminView, showBilling } = useLogsViewScope()
   const { status } = useStatus()
   const [open, setOpen] = useState(false)
   const [range, setRange] = useState<{ start?: Date; end?: Date }>({})
@@ -104,7 +104,7 @@ export function ExportLogsDialog(props: ExportLogsDialogProps) {
     if (!range.start || !range.end) return
     const controller = new AbortController()
     abortRef.current = controller
-    const lines = [toCsvLine(getLogCsvHeader(isAdminView, t))]
+    const lines = [toCsvLine(getLogCsvHeader(isAdminView, t, showBilling))]
     setExportedCount(0)
     try {
       props.onExport?.()
@@ -125,7 +125,9 @@ export function ExportLogsDialog(props: ExportLogsDialogProps) {
         {
           signal: controller.signal,
           onLog: (log) => {
-            lines.push(toCsvLine(getLogCsvRow(log, isAdminView, t)))
+            lines.push(
+              toCsvLine(getLogCsvRow(log, isAdminView, t, showBilling))
+            )
             if (lines.length % 500 === 0) setExportedCount(lines.length - 1)
           },
         }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
@@ -722,5 +723,181 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 			require.NoError(t, db.First(&user, user.Id).Error)
 			assert.Equal(t, tc.want, user.GetSetting())
 		})
+	}
+}
+
+func TestBillingVisibilityManagedByHigherRole(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "operator", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, UsedQuota: 4321, Group: "default", Setting: `{"language":"zhCN"}`}
+	require.NoError(t, db.Create(&user).Error)
+	assert.Equal(t, true, buildSelfUserData(&user)["show_billing"])
+	staleSetting := user.GetSetting()
+	for _, tc := range []struct {
+		name    string
+		role    int
+		fields  string
+		success bool
+		hidden  bool
+	}{
+		{"root disables", common.RoleRootUser, `,"show_billing":false`, true, true},
+		{"admin cannot restore own access", common.RoleAdminUser, `,"show_billing":true`, false, true},
+		{"unrelated edit preserves setting", common.RoleRootUser, "", true, true},
+		{"root restores", common.RoleRootUser, `,"show_billing":true`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			body := fmt.Sprintf(`{"id":%d,"username":"operator","group":"default"%s}`, user.Id, tc.fields)
+			c.Request = httptest.NewRequest(http.MethodPut, "/api/user/", strings.NewReader(body))
+			c.Set("role", tc.role)
+			c.Set("id", 999)
+			UpdateUser(c)
+			require.Contains(t, recorder.Body.String(), fmt.Sprintf(`"success":%t`, tc.success))
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.Equal(t, "zhCN", user.GetSetting().Language)
+			require.NoError(t, model.UpdateUserSetting(user.Id, staleSetting))
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.Equal(t, tc.hidden, user.GetSetting().HideBilling)
+			data := buildSelfUserData(&user)
+			assert.Equal(t, !tc.hidden, data["show_billing"])
+			if tc.hidden {
+				assert.NotContains(t, data, "used_quota")
+			} else {
+				assert.Equal(t, 4321, data["used_quota"])
+			}
+		})
+	}
+}
+
+func TestBillingVisibilityLogViews(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default"}
+	require.NoError(t, db.Create(&user).Error)
+	entry := model.Log{UserId: user.Id, Username: user.Username, TokenId: 33, RequestId: "billing-view", CreatedAt: common.GetTimestamp(), Type: model.LogTypeConsume, Quota: 4321, PromptTokens: 123, Content: "charged 4321", Other: `{"group_ratio":2.5,"model_price":6,"expr_b64":"private","subscription_consumed":4321,"admin_info":{"quota_saturation":{"original":4321}},"cache_tokens":17}`}
+	require.NoError(t, model.LOG_DB.Create(&entry).Error)
+	for _, tc := range []struct {
+		name    string
+		handler gin.HandlerFunc
+		role    int
+		hidden  bool
+	}{
+		{"personal", GetUserLogs, common.RoleCommonUser, true},
+		{"key", GetLogByKey, common.RoleCommonUser, true},
+		{"admin self", GetUserLogs, common.RoleAdminUser, true},
+		{"admin all", GetAllLogs, common.RoleAdminUser, true},
+		{"admin export", ExportAllLogs, common.RoleAdminUser, true},
+		{"admin self export", ExportUserLogs, common.RoleAdminUser, true},
+		{"root always visible", GetAllLogs, common.RoleRootUser, true},
+		{"visible by default", GetUserLogs, common.RoleCommonUser, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/log/", nil)
+			c.Set("id", user.Id)
+			c.Set("token_id", entry.TokenId)
+			c.Set("role", tc.role)
+			common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{HideBilling: tc.hidden})
+			tc.handler(c)
+			body := recorder.Body.String()
+			require.Contains(t, body, "billing-view")
+			assert.Contains(t, body, `"prompt_tokens":123`)
+			assert.Contains(t, body, "cache_tokens")
+			if tc.hidden && tc.role != common.RoleRootUser {
+				for _, field := range []string{"4321", "group_ratio", "model_price", "expr_b64", "subscription_consumed", "quota_saturation"} {
+					assert.NotContains(t, body, field)
+				}
+			} else {
+				assert.Contains(t, body, `"quota":4321`)
+				assert.Contains(t, body, "group_ratio")
+			}
+		})
+	}
+}
+
+func TestBillingVisibilityCreationAndSelfService(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	for _, tc := range []struct {
+		name               string
+		restrictedOperator bool
+		field              string
+		wantHidden         bool
+	}{
+		{"legacy", false, "", false},
+		{"hidden", false, `,"show_billing":false`, true},
+		{"restricted", true, `,"show_billing":true`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Set("role", common.RoleAdminUser)
+			c.Set("id", 999)
+			common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{HideBilling: tc.restrictedOperator})
+			body := fmt.Sprintf(`{"username":"%s","role":1,"password":"test-pass-123"%s}`, tc.name, tc.field)
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/user/", strings.NewReader(body))
+			CreateUser(c)
+			require.Contains(t, recorder.Body.String(), `"success":true`)
+			var user model.User
+			require.NoError(t, db.Where("username = ?", tc.name).First(&user).Error)
+			require.Equal(t, tc.wantHidden, user.GetSetting().HideBilling)
+
+			recorder = httptest.NewRecorder()
+			c, _ = gin.CreateTestContext(recorder)
+			c.Set("id", user.Id)
+			c.Set("role", common.RoleCommonUser)
+			c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(`{"notify_type":"email","hide_billing":false,"show_billing":true}`))
+			c.Request.Header.Set("Content-Type", "application/json")
+			UpdateUserSetting(c)
+			require.Contains(t, recorder.Body.String(), `"success":true`)
+			require.NoError(t, db.First(&user, user.Id).Error)
+			assert.Equal(t, tc.wantHidden, user.GetSetting().HideBilling)
+			assert.Equal(t, dto.NotifyTypeEmail, user.GetSetting().NotifyType)
+
+			recorder = httptest.NewRecorder()
+			c, _ = gin.CreateTestContext(recorder)
+			c.Set("role", common.RoleCommonUser)
+			c.Set("id", user.Id)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/user/self/groups", nil)
+			user.ToBaseUser().WriteContext(c)
+			GetUserGroups(c)
+			assert.Contains(t, recorder.Body.String(), `"default"`)
+			assert.Equal(t, !tc.wantHidden, strings.Contains(recorder.Body.String(), `"ratio":`))
+		})
+	}
+}
+
+func TestBillingVisibilityOverridesSettingsPermission(t *testing.T) {
+	common.OptionMapRWMutex.Lock()
+	previous := common.OptionMap
+	common.OptionMap = map[string]string{"GroupGroupRatio": "private", "billing_setting.plugin_billing_expr": "private", "SystemName": "example"}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previous
+		common.OptionMapRWMutex.Unlock()
+	})
+	for _, role := range []int{common.RoleAdminUser, common.RoleRootUser} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Set("role", role)
+		common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{HideBilling: true})
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/option/", nil)
+		GetOptions(c)
+		body := recorder.Body.String()
+		assert.Contains(t, body, "SystemName")
+		assert.Equal(t, role == common.RoleRootUser, strings.Contains(body, "private"))
+		assert.Equal(t, role == common.RoleRootUser, strings.Contains(body, "billing_setting.billing_expr"))
+		recorder = httptest.NewRecorder()
+		c, _ = gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/option/model_pricing", nil)
+		c.Set("role", role)
+		common.SetContextKey(c, constant.ContextKeyUserSetting, dto.UserSetting{HideBilling: true})
+		RequireBillingVisibility(c)
+		if role == common.RoleRootUser {
+			assert.False(t, c.IsAborted())
+		} else {
+			assert.True(t, c.IsAborted())
+			assert.Equal(t, http.StatusForbidden, recorder.Code)
+		}
 	}
 }

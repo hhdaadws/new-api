@@ -44,6 +44,11 @@ func GetUserGroups(c *gin.Context) {
 			"desc":  setting.GetUsableGroupDescription("auto"),
 		}
 	}
+	if model.BillingHidden(c) {
+		for _, group := range usableGroups {
+			delete(group, "ratio")
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

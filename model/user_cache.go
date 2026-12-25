@@ -38,6 +38,13 @@ func (user UserBase) cacheMAC() (string, error) {
 	}{user, user.AuthVersion, user.CacheSchema, user.CacheExpiresAt})
 }
 
+// BillingHidden applies to the viewer across personal, administrator and API
+// key views. Switching to all users does not bypass the account restriction.
+func BillingHidden(c *gin.Context) bool {
+	setting, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
+	return c.GetInt("role") != common.RoleRootUser && setting.HideBilling
+}
+
 func (user *UserBase) WriteContext(c *gin.Context) {
 	common.SetContextKey(c, constant.ContextKeyUserGroup, user.Group)
 	common.SetContextKey(c, constant.ContextKeyUserQuota, user.Quota)
@@ -54,6 +61,10 @@ func (user *UserBase) GetSetting() dto.UserSetting {
 		if err != nil {
 			common.SysLog(common.LogText("failed to unmarshal setting: %s", err.Error()))
 		}
+	}
+	// API key requests also use this setting and do not carry a dashboard role.
+	if user.Role == common.RoleRootUser {
+		setting.HideBilling = false
 	}
 	return setting
 }

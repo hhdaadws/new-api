@@ -32,6 +32,7 @@ import type {
   QuotaDataItem,
   DashboardFilters,
 } from '@/features/dashboard/types'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { computeTimeRange } from '@/lib/time'
@@ -121,31 +122,39 @@ export function LogStatCards(props: LogStatCardsProps) {
     cacheCreation: stats?.totalCacheCreationTokens ?? 0,
   }
 
-  const items = statCardsConfig.map((config) => {
-    const rawValue = config.getValue(adaptedStats, timeRangeMinutes)
-    const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-    const formatted =
-      config.key === 'quota'
-        ? {
-            displayValue: formatQuota(rawValue),
-            fullValue: formatQuota(rawValue),
-          }
-        : formatStatNumber(rawValue, locale)
+  const showBilling = useShowBilling()
+  const items = statCardsConfig
+    .filter((config) => showBilling || config.key !== 'quota')
+    .map((config) => {
+      const rawValue = config.getValue(adaptedStats, timeRangeMinutes)
+      const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+      const formatted =
+        config.key === 'quota'
+          ? {
+              displayValue: formatQuota(rawValue),
+              fullValue: formatQuota(rawValue),
+            }
+          : formatStatNumber(rawValue, locale)
 
-    return {
-      key: config.key,
-      title: config.title,
-      value: formatted.displayValue,
-      fullValue: formatted.fullValue,
-      desc: config.description,
-      icon: config.icon,
-      iconTone: config.iconTone,
-    }
-  })
+      return {
+        key: config.key,
+        title: config.title,
+        value: formatted.displayValue,
+        fullValue: formatted.fullValue,
+        desc: config.description,
+        icon: config.icon,
+        iconTone: config.iconTone,
+      }
+    })
 
   return (
     <div className='overflow-hidden rounded-lg border'>
-      <div className='divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-3 lg:grid-cols-7'>
+      <div
+        className={cn(
+          'divide-border/60 grid min-w-0 grid-cols-2 divide-x sm:grid-cols-3',
+          showBilling ? 'lg:grid-cols-7' : 'lg:grid-cols-6'
+        )}
+      >
         {items.map((it, idx) => {
           const Icon = it.icon
           let valueContent

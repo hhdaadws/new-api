@@ -213,6 +213,9 @@ func (p channelViewPolicy) redact(c *gin.Context, channel *model.Channel) {
 	if channel == nil {
 		return
 	}
+	if model.BillingHidden(c) {
+		channel.UsedQuota = 0
+	}
 	if !p.RealName {
 		channel.Name = p.nameOf(c, channel)
 		channel.Alias = nil

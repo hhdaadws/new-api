@@ -83,10 +83,51 @@ func GetAllLogs(c *gin.Context) {
 		}
 		model.HideLegacyLogChannelNames(logs)
 	}
+	if model.BillingHidden(c) {
+		for _, log := range logs {
+			hideLogBilling(log)
+		}
+	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
 	common.ApiSuccess(c, pageInfo)
 	return
+}
+
+// Usage logs contain prices in both free text and nested billing data. Only
+// retain non-financial usage metrics, including for legacy and exported logs.
+func hideLogBilling(log *model.Log) {
+	log.Quota = 0
+	switch log.Type {
+	case model.LogTypeConsume, model.LogTypeRefund, model.LogTypeError:
+	default:
+		return
+	}
+	log.Content = ""
+	var other map[string]any
+	err := common.UnmarshalJsonStr(log.Other, &other)
+	log.Other = ""
+	if err != nil {
+		return
+	}
+	safe := make(map[string]any)
+	for _, key := range []string{
+		"cache_tokens", "cache_creation_tokens", "cache_creation_tokens_5m",
+		"cache_creation_tokens_1h", "cache_creation_tokens_12h", "reasoning_tokens",
+		"audio_input", "audio_output", "text_input", "text_output", "frt",
+		"ws", "audio", "is_task", "image_count",
+	} {
+		switch value := other[key].(type) {
+		case float64, bool:
+			safe[key] = value
+		}
+	}
+	if id, ok := other["task_id"].(string); ok {
+		safe["task_id"] = id
+	}
+	if data, err := common.Marshal(safe); err == nil {
+		log.Other = string(data)
+	}
 }
 
 func GetUserLogs(c *gin.Context) {
@@ -104,6 +145,11 @@ func GetUserLogs(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if model.BillingHidden(c) {
+		for _, log := range logs {
+			hideLogBilling(log)
+		}
 	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(logs)
@@ -157,7 +203,11 @@ func exportLogs(c *gin.Context, all bool) {
 	c.Status(http.StatusOK)
 
 	count := 0
+	hideBilling := model.BillingHidden(c)
 	writeLog := func(log *model.Log) error {
+		if hideBilling {
+			hideLogBilling(log)
+		}
 		line, err := common.Marshal(log)
 		if err != nil {
 			return err
@@ -210,6 +260,11 @@ func GetLogByKey(c *gin.Context) {
 		})
 		return
 	}
+	if model.BillingHidden(c) {
+		for _, log := range logs {
+			hideLogBilling(log)
+		}
+	}
 	c.JSON(200, gin.H{
 		"success": true,
 		"message": "",
@@ -230,6 +285,9 @@ func GetLogsStat(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if model.BillingHidden(c) {
+		stat.Quota = 0
 	}
 	//tokenNum := model.SumUsedToken(logType, startTimestamp, endTimestamp, modelName, username, "")
 	c.JSON(http.StatusOK, gin.H{
@@ -264,6 +322,9 @@ func GetLogsSelfStat(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if model.BillingHidden(c) {
+		quotaNum.Quota = 0
 	}
 	//tokenNum := model.SumUsedToken(logType, startTimestamp, endTimestamp, modelName, username, tokenName)
 	c.JSON(200, gin.H{

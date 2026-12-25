@@ -115,6 +115,23 @@ afterEach(() => {
 })
 
 describe('root-only system settings sections', () => {
+  it.each(['model-pricing', 'group-pricing'])(
+    'the billing restriction overrides settings access to %s except for root',
+    async (section) => {
+      const restricted = { ...settingsAdmin, show_billing: false }
+      const nav = visibleNav(restricted)
+      expect(nav.sections).not.toContain('Group Pricing')
+      expect(nav.sections).not.toContain('Model Pricing')
+      const path = `/system-settings/billing/${section}`
+      expect(await openSettingsPath(restricted, path)).toBe(
+        '/system-settings/billing/quota'
+      )
+      expect(
+        await openSettingsPath({ ...superAdmin, show_billing: false }, path)
+      ).toBe(path)
+    }
+  )
+
   it('a non-root settings admin does not see root-only sections in the sidebar', () => {
     const nav = visibleNav(settingsAdmin)
     for (const title of ROOT_ONLY_NAV_TITLES) {

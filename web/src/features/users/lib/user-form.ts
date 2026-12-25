@@ -27,13 +27,14 @@ import { quotaUnitsToDollars } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 
 import { DEFAULT_GROUP } from '../constants'
-import { type UserFormData, type User } from '../types'
+import type { UserFormData, User } from '../types'
 
 // ============================================================================
 // Form Schema
 // ============================================================================
 
 export const userFormSchema = z.object({
+  show_billing: z.boolean(),
   username: z.string().min(1, 'Username is required'),
   display_name: z.string().optional(),
   password: z.string().optional(),
@@ -53,6 +54,7 @@ export type UserFormValues = z.infer<typeof userFormSchema>
 // ============================================================================
 
 export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
+  show_billing: true,
   username: '',
   display_name: '',
   password: '',
@@ -77,6 +79,7 @@ export function transformFormDataToPayload(
   catalog?: PermissionCatalog
 ): UserFormData & { id?: number } {
   const payload: UserFormData & { id?: number } = {
+    show_billing: data.show_billing,
     username: data.username,
     display_name: data.display_name || data.username,
     password: data.password || undefined,
@@ -114,6 +117,7 @@ export function transformFormDataToPayload(
  */
 export function transformUserToFormDefaults(user: User): UserFormValues {
   return {
+    show_billing: user.show_billing !== false,
     username: user.username,
     display_name: user.display_name,
     password: '',

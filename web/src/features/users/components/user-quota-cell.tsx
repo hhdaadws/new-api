@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { QuotaDetailsPopover } from '@/components/quota-details-popover'
 import { StatusBadge } from '@/components/status-badge'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatQuotaWithCurrency, getCurrencyDisplay } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -39,6 +40,9 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
   const formattedRemaining = formatQuotaWithCurrency(props.remaining, {
     showSymbol: false,
   })
+  if (!useShowBilling()) {
+    return <span className='tabular-nums'>{formattedRemaining}</span>
+  }
   const formattedUsed = formatQuotaWithCurrency(props.used, {
     showSymbol: false,
   })

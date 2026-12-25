@@ -122,12 +122,23 @@ func buildCompletionRatioMetaValue(optionValues map[string]string) string {
 	return string(jsonBytes)
 }
 
+func isBillingOption(key string) bool {
+	return slices.Contains(completionRatioMetaOptionKeys, key) ||
+		strings.HasPrefix(key, "billing_setting.") || strings.HasPrefix(key, "group_ratio_setting.") ||
+		key == "GroupRatio" || key == "GroupGroupRatio" || key == "TopupGroupRatio" ||
+		key == "CompletionRatioMeta" || key == "ExposeRatioEnabled" || key == operation_setting.ToolPriceOptionKey
+}
+
 func GetOptions(c *gin.Context) {
+	hideBilling := model.BillingHidden(c)
 	var options []*model.Option
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {
 		if k == "theme.frontend" || k == "billing_setting.billing_mode" || k == "billing_setting.billing_expr" || k == "ResendKeyConfigured" {
+			continue
+		}
+		if hideBilling && isBillingOption(k) {
 			continue
 		}
 		value := common.Interface2String(v)
@@ -146,6 +157,10 @@ func GetOptions(c *gin.Context) {
 		Key: "ResendKeyConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.OptionMap["ResendApiKey"]) != ""),
 	})
 	common.OptionMapRWMutex.Unlock()
+	if hideBilling {
+		common.ApiSuccess(c, options)
+		return
+	}
 	// Display the same effective expressions used by pricing and settlement,
 	// including built-in defaults absent from persisted administrator options.
 	for key, values := range map[string]map[string]string{
@@ -238,7 +253,7 @@ func UpdateOption(c *gin.Context) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
-	if c.GetInt("role") < common.RoleRootUser && isRootOnlyOptionKey(option.Key) {
+	if (c.GetInt("role") < common.RoleRootUser && isRootOnlyOptionKey(option.Key)) || (model.BillingHidden(c) && isBillingOption(option.Key)) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
 		return
 	}

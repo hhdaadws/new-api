@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createJSONStorage } from 'zustand/middleware'
 
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
   useSystemConfigStore,
@@ -78,6 +79,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  useAuthStore.getState().auth.reset()
   queryClient.clear()
   useSystemConfigStore
     .getState()
@@ -88,6 +90,16 @@ afterEach(() => {
 })
 
 describe('model cards', () => {
+  it('keeps model names visible without prices for a restricted administrator', () => {
+    useAuthStore
+      .getState()
+      .auth.setUser({ id: 2, username: 'admin', role: 10, show_billing: false })
+    render(<ModelCard model={pricingModel()} onClick={vi.fn()} />)
+    expect(screen.getByText('example-model')).toBeVisible()
+    expect(
+      screen.queryByRole('group', { name: 'Pricing' })
+    ).not.toBeInTheDocument()
+  })
   it('shows separate generic and image cache prices including a free image cache', () => {
     render(
       <CachedPriceCell

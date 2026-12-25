@@ -230,8 +230,9 @@ export interface UserWalletData {
   username: string
   /** Current quota balance */
   quota: number
+  show_billing?: boolean
   /** Total used quota */
-  used_quota: number
+  used_quota?: number
   /** Total request count */
   request_count: number
   /** Affiliate quota (pending rewards) */

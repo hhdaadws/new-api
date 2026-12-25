@@ -65,6 +65,8 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { SettingsSwitchField } from '@/features/system-settings/components/settings-form-layout'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
@@ -170,6 +172,8 @@ export function UsersMutateDrawer({
   const currentQuotaRaw = form.watch('quota_dollars') || 0
   const selectedRole = form.watch('role')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
+  const canSetBilling =
+    useShowBilling() && (currentRow?.role ?? selectedRole) !== ROLE.SUPER_ADMIN
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
 
   const onSubmit = async (data: UserFormValues) => {
@@ -190,6 +194,12 @@ export function UsersMutateDrawer({
         currentRow?.id,
         permissionCatalog
       )
+      if (
+        !canSetBilling ||
+        (isUpdate && !form.getFieldState('show_billing').isDirty)
+      ) {
+        delete payload.show_billing
+      }
       if (
         isUpdate &&
         payload.admin_permissions &&
@@ -422,6 +432,25 @@ export function UsersMutateDrawer({
                     </FormItem>
                   )}
                 />
+
+                {canSetBilling && (
+                  <FormField
+                    control={form.control}
+                    name='show_billing'
+                    render={({ field }) => (
+                      <SettingsSwitchField
+                        controlId='user-show-billing'
+                        label={t('Show rates and costs to this user')}
+                        description={t(
+                          'When off, the user can still see their balance, request count, and token usage.'
+                        )}
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                        disabled={isSubmitting}
+                      />
+                    )}
+                  />
+                )}
               </SideDrawerSection>
 
               {/* Group & Quota Settings (Update only) */}

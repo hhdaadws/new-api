@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next'
 
 import { QuotaDetailsPopover } from '@/components/quota-details-popover'
 import { Progress } from '@/components/ui/progress'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuotaWithCurrency, getCurrencyDisplay } from '@/lib/currency'
 import { cn } from '@/lib/utils'
@@ -50,6 +51,13 @@ export function ApiKeyQuotaCell(props: ApiKeyQuotaCellProps) {
   const formattedRemaining = formatQuotaWithCurrency(remaining, {
     showSymbol: false,
   })
+  if (!useShowBilling()) {
+    return (
+      <span className='tabular-nums'>
+        {props.apiKey.unlimited_quota ? t('Unlimited') : formattedRemaining}
+      </span>
+    )
+  }
   const formattedTotal = formatQuotaWithCurrency(total, { showSymbol: false })
   const formattedPercentage = new Intl.NumberFormat(
     toIntlLocale(i18n.resolvedLanguage || i18n.language),

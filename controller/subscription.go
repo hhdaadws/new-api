@@ -49,6 +49,14 @@ func GetSubscriptionPlans(c *gin.Context) {
 	common.ApiSuccess(c, result)
 }
 
+func hideSubscriptionUsage(subscriptions []model.SubscriptionSummary) {
+	for _, summary := range subscriptions {
+		if summary.Subscription != nil {
+			summary.Subscription.AmountUsed = 0
+		}
+	}
+}
+
 func GetSubscriptionSelf(c *gin.Context) {
 	userId := c.GetInt("id")
 	settingMap, _ := model.GetUserSetting(userId, false)
@@ -66,6 +74,10 @@ func GetSubscriptionSelf(c *gin.Context) {
 		activeSubscriptions = []model.SubscriptionSummary{}
 	}
 
+	if model.BillingHidden(c) {
+		hideSubscriptionUsage(activeSubscriptions)
+		hideSubscriptionUsage(allSubscriptions)
+	}
 	common.ApiSuccess(c, gin.H{
 		"billing_preference": pref,
 		"subscriptions":      activeSubscriptions, // all active subscriptions
@@ -394,6 +406,9 @@ func AdminListUserSubscriptions(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if model.BillingHidden(c) {
+		hideSubscriptionUsage(subs)
 	}
 	common.ApiSuccess(c, subs)
 }

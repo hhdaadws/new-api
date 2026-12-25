@@ -345,6 +345,11 @@ func GetAllUsers(c *gin.Context) {
 	}
 
 	pageInfo.SetTotal(int(total))
+	if model.BillingHidden(c) {
+		for _, user := range users {
+			user.UsedQuota = 0
+		}
+	}
 	pageInfo.SetItems(users)
 
 	common.ApiSuccess(c, pageInfo)
@@ -375,6 +380,11 @@ func SearchUsers(c *gin.Context) {
 	}
 
 	pageInfo.SetTotal(int(total))
+	if model.BillingHidden(c) {
+		for _, user := range users {
+			user.UsedQuota = 0
+		}
+	}
 	pageInfo.SetItems(users)
 	common.ApiSuccess(c, pageInfo)
 	return
@@ -400,6 +410,11 @@ func GetUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
+	if model.BillingHidden(c) {
+		user.UsedQuota = 0
+	}
+	showBilling := user.Role == common.RoleRootUser || !user.GetSetting().HideBilling
+	user.ShowBilling = &showBilling
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -493,9 +508,11 @@ func GetSelf(c *gin.Context) {
 // administrator-only remarks.
 func buildSelfUserData(user *model.User) map[string]any {
 	userSetting := user.GetSetting()
+	showBilling := user.Role == common.RoleRootUser || !userSetting.HideBilling
 	permissions := calculateUserPermissions(user.Id, user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
-	return map[string]any{
+	data := map[string]any{
+		"show_billing":      showBilling,
 		"id":                user.Id,
 		"username":          user.Username,
 		"display_name":      user.DisplayName,
@@ -510,7 +527,6 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"telegram_id":       user.TelegramId,
 		"group":             user.Group,
 		"quota":             user.Quota,
-		"used_quota":        user.UsedQuota,
 		"request_count":     user.RequestCount,
 		"aff_code":          user.AffCode,
 		"aff_count":         user.AffCount,
@@ -523,6 +539,10 @@ func buildSelfUserData(user *model.User) map[string]any {
 		"sidebar_modules":   userSetting.SidebarModules, // 正确提取sidebar_modules字段
 		"permissions":       permissions,
 	}
+	if showBilling {
+		data["used_quota"] = user.UsedQuota
+	}
+	return data
 }
 
 // 计算用户权限的辅助函数
@@ -680,10 +700,17 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
 		return
 	}
+	if updatedUser.ShowBilling != nil && (model.BillingHidden(c) || originUser.Role == common.RoleRootUser && !*updatedUser.ShowBilling) {
+		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("Unauthorized, insufficient privileges"))
+		return
+	}
 	updatePassword := updatedUser.Password != ""
 	auditParams := map[string]any{
 		"username": originUser.Username,
 		"id":       updatedUser.Id,
+	}
+	if updatedUser.ShowBilling != nil {
+		auditParams["show_billing"] = *updatedUser.ShowBilling
 	}
 	// Resetting a password or rewriting the admin permission matrix changes what
 	// the managed account can do or who can sign in to it.
@@ -1036,6 +1063,15 @@ func CreateUser(c *gin.Context) {
 		Password:    user.Password,
 		DisplayName: user.DisplayName,
 		Role:        user.Role, // 保持管理员设置的角色
+	}
+	// A restricted operator cannot grant billing access via a new account.
+	if model.BillingHidden(c) {
+		visible := false
+		user.ShowBilling = &visible
+	}
+	if user.ShowBilling != nil {
+		cleanUser.SetSetting(dto.UserSetting{HideBilling: !*user.ShowBilling})
+		auditParams["show_billing"] = *user.ShowBilling
 	}
 	authzTouched := false
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {

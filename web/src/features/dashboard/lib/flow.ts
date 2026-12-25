@@ -45,7 +45,7 @@ type FlowMetrics = {
 }
 
 type FlowSankeyLabels = {
-  quota: string
+  quota?: string
   tokens: string
   requests: string
   share: string
@@ -1095,11 +1095,15 @@ function tooltipMetricLines(
     metricValue(datum, key) > 0
 
   return [
-    {
-      key: labels.quota,
-      value: (datum: Record<string, unknown>) =>
-        valueFormatter(metricValue(datum, 'quota')),
-    },
+    ...(labels.quota
+      ? [
+          {
+            key: labels.quota,
+            value: (datum: Record<string, unknown>) =>
+              valueFormatter(metricValue(datum, 'quota')),
+          },
+        ]
+      : []),
     {
       key: labels.tokens,
       value: (datum: Record<string, unknown>) =>

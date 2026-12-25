@@ -63,6 +63,7 @@ import { BILLING_PRICING_VARS } from '@/features/pricing/lib/billing-expr'
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
@@ -525,6 +526,7 @@ interface DetailsDialogProps {
 export function DetailsDialog(props: DetailsDialogProps) {
   const { t } = useTranslation()
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
+  const showBilling = useShowBilling()
   const other = parseLogOther(props.log.other)
   const typeConfig = getLogTypeConfig(props.log.type)
 
@@ -533,8 +535,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const isConsume = props.log.type === 2
   const isTopup = props.log.type === 1
   const isManage = props.log.type === 3
-  const isSubscription = other?.billing_source === 'subscription'
+  const isSubscription = showBilling && other?.billing_source === 'subscription'
   const isTieredBilling =
+    showBilling &&
     isConsume &&
     !isViolation &&
     other?.billing_mode === 'tiered_expr' &&
@@ -965,7 +968,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
         ))}
 
         {/* Violation fee info */}
-        {isViolation && other && (
+        {showBilling && isViolation && other && (
           <DetailSection
             icon={<AlertTriangle className='size-3.5' aria-hidden='true' />}
             label={t('Violation Fee')}
@@ -1288,7 +1291,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
         )}
 
         {/* Billing breakdown (consume type) */}
-        {isConsume && other && !isViolation && (
+        {showBilling && isConsume && other && !isViolation && (
           <BillingBreakdown
             log={props.log}
             other={other}

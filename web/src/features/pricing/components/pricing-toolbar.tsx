@@ -43,6 +43,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { cn } from '@/lib/utils'
 
 import { getSortLabels, type SortOption, type ViewMode } from '../constants'
@@ -83,6 +84,7 @@ export interface PricingToolbarProps {
 export function PricingToolbar(props: PricingToolbarProps) {
   const { t } = useTranslation()
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false)
+  const showBilling = useShowBilling()
   const sortLabels = getSortLabels(t)
 
   return (
@@ -120,69 +122,79 @@ export function PricingToolbar(props: PricingToolbarProps) {
         </div>
 
         <div className='flex min-w-0 flex-wrap items-center gap-2'>
-          <ToggleGroup
-            value={[props.showRechargePrice ? 'recharge' : 'standard']}
-            onValueChange={(values) => {
-              if (values.length > 0) {
-                props.onRechargePriceChange(values[0] === 'recharge')
-              }
-            }}
-            variant='outline'
-            size='sm'
-            aria-label={t('Price display mode')}
-          >
-            <ToggleGroupItem value='standard'>{t('Standard')}</ToggleGroupItem>
-            <ToggleGroupItem value='recharge'>{t('Recharge')}</ToggleGroupItem>
-          </ToggleGroup>
-          <ToggleGroup
-            value={[props.tokenUnit]}
-            onValueChange={(values) => {
-              if (values[0] === 'M' || values[0] === 'K') {
-                props.onTokenUnitChange(values[0])
-              }
-            }}
-            variant='outline'
-            size='sm'
-            aria-label={t('Token unit')}
-          >
-            <ToggleGroupItem value='M'>/1M</ToggleGroupItem>
-            <ToggleGroupItem value='K'>/1K</ToggleGroupItem>
-          </ToggleGroup>
+          {showBilling && (
+            <>
+              <ToggleGroup
+                value={[props.showRechargePrice ? 'recharge' : 'standard']}
+                onValueChange={(values) => {
+                  if (values.length > 0) {
+                    props.onRechargePriceChange(values[0] === 'recharge')
+                  }
+                }}
+                variant='outline'
+                size='sm'
+                aria-label={t('Price display mode')}
+              >
+                <ToggleGroupItem value='standard'>
+                  {t('Standard')}
+                </ToggleGroupItem>
+                <ToggleGroupItem value='recharge'>
+                  {t('Recharge')}
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <ToggleGroup
+                value={[props.tokenUnit]}
+                onValueChange={(values) => {
+                  if (values[0] === 'M' || values[0] === 'K') {
+                    props.onTokenUnitChange(values[0])
+                  }
+                }}
+                variant='outline'
+                size='sm'
+                aria-label={t('Token unit')}
+              >
+                <ToggleGroupItem value='M'>/1M</ToggleGroupItem>
+                <ToggleGroupItem value='K'>/1K</ToggleGroupItem>
+              </ToggleGroup>
 
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='h-8 gap-1.5 px-3 text-xs'
-                />
-              }
-            >
-              <ArrowUpDown className='size-3.5' />
-              <span>{sortLabels[props.sortBy as SortOption] || t('Sort')}</span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align='end' className='w-44'>
-              <DropdownMenuGroup>
-                {Object.entries(sortLabels).map(([value, label]) => (
-                  <DropdownMenuItem
-                    key={value}
-                    onClick={() => props.onSortChange(value)}
-                    className='gap-2'
-                  >
-                    <Check
-                      className={cn(
-                        'size-4 shrink-0',
-                        props.sortBy === value ? 'opacity-100' : 'opacity-0'
-                      )}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      className='h-8 gap-1.5 px-3 text-xs'
                     />
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  }
+                >
+                  <ArrowUpDown className='size-3.5' />
+                  <span>
+                    {sortLabels[props.sortBy as SortOption] || t('Sort')}
+                  </span>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuGroup>
+                    {Object.entries(sortLabels).map(([value, label]) => (
+                      <DropdownMenuItem
+                        key={value}
+                        onClick={() => props.onSortChange(value)}
+                        className='gap-2'
+                      >
+                        <Check
+                          className={cn(
+                            'size-4 shrink-0',
+                            props.sortBy === value ? 'opacity-100' : 'opacity-0'
+                          )}
+                        />
+                        {label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
 
           <DataTableViewModeToggle
             value={props.viewMode}

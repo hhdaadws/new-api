@@ -20,6 +20,7 @@ import { useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
 
 import { useDebounce } from '@/hooks/use-debounce'
+import { useShowBilling } from '@/hooks/use-show-billing'
 
 import {
   FILTER_ALL,
@@ -68,12 +69,14 @@ export function useFilters(models: PricingModel[]) {
     rechargePrice: search.rechargePrice,
   }))
 
+  const showBilling = useShowBilling()
   const searchInput = filterState.search || ''
   const debouncedSearchInput = useDebounce(searchInput, 200)
-  const sortBy = filterState.sort || SORT_OPTIONS.NAME
+  const sortBy = (showBilling && filterState.sort) || SORT_OPTIONS.NAME
   const vendorFilter = filterState.vendor || FILTER_ALL
   const groupFilter = filterState.group || FILTER_ALL
-  const quotaTypeFilter = filterState.quotaType || QUOTA_TYPES.ALL
+  const quotaTypeFilter =
+    (showBilling && filterState.quotaType) || QUOTA_TYPES.ALL
   const endpointTypeFilter = filterState.endpointType || ENDPOINT_TYPES.ALL
   const tagFilter = filterState.tag || FILTER_ALL
   const tokenUnit: TokenUnit =

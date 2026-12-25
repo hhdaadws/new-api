@@ -298,6 +298,11 @@ func GetAllMidjourney(c *gin.Context) {
 			items[i] = midjourney
 		}
 	}
+	if model.BillingHidden(c) {
+		for _, item := range items {
+			item.Quota = 0
+		}
+	}
 	pageInfo.SetTotal(int(total))
 	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
@@ -321,6 +326,11 @@ func GetUserMidjourney(c *gin.Context) {
 		for i, midjourney := range items {
 			midjourney.ImageUrl = system_setting.ServerAddress + "/mj/image/" + midjourney.MjId
 			items[i] = midjourney
+		}
+	}
+	if model.BillingHidden(c) {
+		for _, item := range items {
+			item.Quota = 0
 		}
 	}
 	pageInfo.SetTotal(int(total))

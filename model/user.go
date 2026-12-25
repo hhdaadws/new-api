@@ -111,6 +111,7 @@ type User struct {
 	CreatedAt            int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
 	AuthVersion          int64                      `json:"-" gorm:"type:bigint;not null;default:1;column:auth_version"`
+	ShowBilling          *bool                      `json:"show_billing,omitempty" gorm:"-:all"`
 	AdminPermissions     map[string]map[string]bool `json:"admin_permissions,omitempty" gorm:"-:all"`
 }
 
@@ -186,12 +187,19 @@ func UpdateUserSetting(userId int, setting dto.UserSetting) error {
 	if userId == 0 {
 		return common.NewMessage("ID is empty!")
 	}
-	settingBytes, err := common.Marshal(setting)
-	if err != nil {
-		return err
-	}
-	settingValue := string(settingBytes)
-	if err = DB.Model(&User{}).Where("id = ?", userId).Update("setting", settingValue).Error; err != nil {
+	// A stale self-service update must never undo an administrator's decision.
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		var current User
+		if err := lockForUpdate(tx).Select("setting").First(&current, userId).Error; err != nil {
+			return err
+		}
+		setting.HideBilling = current.GetSetting().HideBilling
+		data, err := common.Marshal(setting)
+		if err != nil {
+			return err
+		}
+		return tx.Model(&User{}).Where("id = ?", userId).Update("setting", string(data)).Error
+	}); err != nil {
 		return err
 	}
 	return PublishUserAuthCache(userId)
@@ -708,9 +716,11 @@ func (user *User) finishInsert(inviterId int) {
 		if defaultSidebarConfig != "" {
 			currentSetting := createdUser.GetSetting()
 			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
-			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
+			if err := UpdateUserSetting(createdUser.Id, currentSetting); err != nil {
+				common.SysError(common.LogText("failed to initialize sidebar for user %d: %s", createdUser.Id, err.Error()))
+			} else {
+				common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
+			}
 		}
 	}
 
@@ -765,9 +775,11 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 		if defaultSidebarConfig != "" {
 			currentSetting := createdUser.GetSetting()
 			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
-			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
+			if err := UpdateUserSetting(createdUser.Id, currentSetting); err != nil {
+				common.SysError(common.LogText("failed to initialize sidebar for user %d: %s", createdUser.Id, err.Error()))
+			} else {
+				common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
+			}
 		}
 	}
 
@@ -834,6 +846,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 	}
 	if err = tx.Model(&current).Omit(
 		"access_token",
+		"setting", // Only dedicated setting updates and admin edits may write visibility.
 		"quota",
 		"used_quota",
 		"request_count",
@@ -888,8 +901,19 @@ func (user *User) EditWithTx(tx *gorm.DB, updatePassword bool) error {
 	}
 
 	current := User{}
-	if err = tx.First(&current, user.Id).Error; err != nil {
+	if err = lockForUpdate(tx).First(&current, user.Id).Error; err != nil {
 		return err
+	}
+	if newUser.ShowBilling != nil {
+		var setting dto.UserSetting
+		if current.Setting != "" {
+			if err = common.UnmarshalJsonStr(current.Setting, &setting); err != nil {
+				return err
+			}
+		}
+		setting.HideBilling = !*newUser.ShowBilling
+		current.SetSetting(setting)
+		updates["setting"] = current.Setting
 	}
 	authChanged := (updatePassword && current.Password != newUser.Password) || current.Group != newUser.Group
 	if authChanged {

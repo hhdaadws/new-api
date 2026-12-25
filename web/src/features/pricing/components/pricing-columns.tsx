@@ -26,6 +26,7 @@ import {
 } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
@@ -45,7 +46,8 @@ export function usePricingColumns(
 ): ColumnDef<PricingModel>[] {
   const { t } = useTranslation()
 
-  return [
+  const showBilling = useShowBilling()
+  const columns: ColumnDef<PricingModel>[] = [
     // Model column
     {
       accessorKey: 'model_name',
@@ -201,4 +203,9 @@ export function usePricingColumns(
       enableSorting: false,
     },
   ]
+  if (showBilling) return columns
+  return columns.filter((column) => {
+    const key = 'accessorKey' in column ? column.accessorKey : column.id
+    return key !== 'quota_type' && key !== 'price' && key !== 'cached_price'
+  })
 }

@@ -103,6 +103,7 @@ const BILLING_SECTIONS = [
     ),
   },
   {
+    requiresBilling: true,
     id: 'model-pricing',
     titleKey: 'Model Pricing',
     build: (settings: BillingSettings) => (
@@ -116,6 +117,7 @@ const BILLING_SECTIONS = [
     ),
   },
   {
+    requiresBilling: true,
     id: 'group-pricing',
     titleKey: 'Group Pricing',
     build: (settings: BillingSettings) => (

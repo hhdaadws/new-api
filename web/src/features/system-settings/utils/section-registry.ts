@@ -34,19 +34,22 @@ export type SectionDefinition<TSettings, TExtraArgs extends unknown[] = []> = {
    * The backend enforces the same boundary independently.
    */
   rootOnly?: boolean
+  requiresBilling?: boolean
   build: (settings: TSettings, ...extraArgs: TExtraArgs) => ReactNode
 }
 
 /**
- * Whether the user may open a settings section. Root-only sections are
- * limited to super admins; every other section is visible to any admin that
- * reached the system settings area.
+ * Section restrictions apply in addition to the system settings permission.
  */
 export function canAccessSettingsSection(
-  section: { rootOnly?: boolean },
+  section: { rootOnly?: boolean; requiresBilling?: boolean },
   user: AuthUser | null | undefined
 ): boolean {
-  return !section.rootOnly || user?.role === ROLE.SUPER_ADMIN
+  if (user?.role === ROLE.SUPER_ADMIN) return true
+  return (
+    !section.rootOnly &&
+    !(section.requiresBilling && user?.show_billing === false)
+  )
 }
 
 /**
@@ -55,7 +58,10 @@ export function canAccessSettingsSection(
  */
 export function isSettingsSectionAvailable<TSectionId extends string>(
   sectionIds: readonly TSectionId[],
-  getSectionMeta: (sectionId: TSectionId) => { rootOnly?: boolean },
+  getSectionMeta: (sectionId: TSectionId) => {
+    rootOnly?: boolean
+    requiresBilling?: boolean
+  },
   sectionId: string,
   user: AuthUser | null | undefined
 ): boolean {

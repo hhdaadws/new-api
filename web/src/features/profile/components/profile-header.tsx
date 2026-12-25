@@ -98,13 +98,17 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
       icon: WalletCards,
       tone: 'success',
     },
-    {
-      label: t('Total Usage'),
-      value: formatQuota(profile.used_quota),
-      description: t('Total consumed quota'),
-      icon: BarChart3,
-      tone: 'info',
-    },
+    ...(profile.show_billing === false
+      ? []
+      : [
+          {
+            label: t('Total Usage'),
+            value: formatQuota(profile.used_quota ?? 0),
+            description: t('Total consumed quota'),
+            icon: BarChart3,
+            tone: 'info',
+          } as const,
+        ]),
     {
       label: t('API Requests'),
       value: formatCompactNumber(profile.request_count),
@@ -163,7 +167,7 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
         </div>
       </CardContent>
       <div className='border-t'>
-        <div className='divide-border/60 grid grid-cols-3 divide-x'>
+        <div className='divide-border/60 grid auto-cols-fr grid-flow-col divide-x'>
           {stats.map((item) => (
             <div key={item.label} className='min-w-0 px-3 py-3 sm:px-5 sm:py-4'>
               <div className='flex items-center gap-2'>

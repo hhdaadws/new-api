@@ -72,6 +72,15 @@ async function chineseTranslator() {
 }
 
 describe('usage log CSV export', () => {
+  test('a restricted admin export preserves token and channel columns without a cost column', async () => {
+    const t = await chineseTranslator()
+    const header = getLogCsvHeader(true, t, false)
+    const cells = getLogCsvRow(consumeLog, true, t, false)
+    expect(header).not.toContain('Cost')
+    expect(cells).toHaveLength(header.length)
+    expect(cells[header.indexOf('渠道')]).toBe('#162 azure')
+    expect(cells[header.indexOf('Input Tokens')]).toBe('2008')
+  })
   test('header in the user view has no user or channel column', async () => {
     const t = await chineseTranslator()
 

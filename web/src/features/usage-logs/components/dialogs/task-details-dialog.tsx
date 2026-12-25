@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { Dialog } from '@/components/dialog'
 import { StatusBadge } from '@/components/status-badge'
 import { Label } from '@/components/ui/label'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -84,6 +85,7 @@ interface TaskDetailsDialogProps {
 
 export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
   const { t } = useTranslation()
+  const showBilling = useShowBilling()
   const access = resolveTaskDetailAccess(props.log, props.isAdmin, props.isRoot)
   const plugin = access.plugin
   const runtime = access.runtime
@@ -185,11 +187,13 @@ export function TaskDetailsDialog(props: TaskDetailsDialogProps) {
               mono
             />
             <DetailRow label={t('Group')} value={props.log.group || '-'} />
-            <DetailRow
-              label={t('Quota')}
-              value={formatLogQuota(props.log.quota)}
-              mono
-            />
+            {showBilling && (
+              <DetailRow
+                label={t('Quota')}
+                value={formatLogQuota(props.log.quota)}
+                mono
+              />
+            )}
             {props.log.admin_info?.request_id ? (
               <DetailRow
                 label={t('Request ID')}

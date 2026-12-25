@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, type ReactNode } from 'react'
 
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -107,6 +108,7 @@ export function useLogsViewScope() {
   const canManageScope = role >= ROLE.ADMIN
   const viewAccess = resolveLogsViewAccess(role, viewScope)
   const isAdminView = viewAccess !== 'self'
+  const showBilling = useShowBilling()
   const isRootView = viewAccess === 'root'
 
   return {
@@ -114,6 +116,7 @@ export function useLogsViewScope() {
     viewScope,
     setViewScope,
     isAdminView,
+    showBilling,
     isRootView,
     viewAccess,
   }

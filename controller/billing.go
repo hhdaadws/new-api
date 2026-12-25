@@ -9,6 +9,10 @@ import (
 )
 
 func GetSubscription(c *gin.Context) {
+	if model.BillingHidden(c) {
+		c.JSON(403, gin.H{"error": types.OpenAIError{Type: "permission_error", Message: "Billing information is unavailable"}})
+		return
+	}
 	var remainQuota int
 	var usedQuota int
 	var err error
@@ -69,6 +73,10 @@ func GetSubscription(c *gin.Context) {
 }
 
 func GetUsage(c *gin.Context) {
+	if model.BillingHidden(c) {
+		c.JSON(403, gin.H{"error": types.OpenAIError{Type: "permission_error", Message: "Billing information is unavailable"}})
+		return
+	}
 	var quota int
 	var err error
 	var token *model.Token

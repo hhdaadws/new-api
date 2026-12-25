@@ -84,6 +84,7 @@ import type {
   FlowOverflowMode,
   FlowRole,
 } from '@/features/dashboard/types'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatQuota } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -268,7 +269,10 @@ export function FlowCharts(props: FlowChartsProps) {
   } else if (isAdmin) {
     flowRole = 'admin'
   }
-  const [metric, setMetric] = useState<FlowMetric>('quota')
+  const showBilling = useShowBilling()
+  const [selectedMetric, setMetric] = useState<FlowMetric>('quota')
+  const metric =
+    !showBilling && selectedMetric === 'quota' ? 'tokens' : selectedMetric
   const [topNodeLimit, setTopNodeLimit] = useState(DEFAULT_FLOW_TOP_NODE_LIMIT)
   const [overflowMode, setOverflowMode] =
     useState<FlowOverflowMode>('aggregate')
@@ -463,14 +467,14 @@ export function FlowCharts(props: FlowChartsProps) {
         chartTitle,
         formatQuota,
         {
-          quota: t('Quota'),
+          quota: showBilling ? t('Quota') : undefined,
           tokens: t('Tokens'),
           requests: t('Requests'),
           share: t('Share'),
         },
         textColor
       ),
-    [chartTitle, flowData.flow, t, textColor]
+    [chartTitle, flowData.flow, t, textColor, showBilling]
   )
   const chartTheme = resolvedTheme === 'dark' ? 'dark' : 'light'
   const chartKey = [
@@ -575,6 +579,7 @@ export function FlowCharts(props: FlowChartsProps) {
             >
               <TabsList aria-label={t('Flow width metric')}>
                 {FLOW_METRIC_OPTIONS.map((option) => {
+                  if (!showBilling && option.value === 'quota') return null
                   const Icon = option.icon
                   return (
                     <TabsTrigger

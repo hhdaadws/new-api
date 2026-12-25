@@ -549,6 +549,9 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 
 	// 通用 TaskDto 格式
 	taskDto := TaskModel2Dto(originTask)
+	if model.BillingHidden(c) {
+		taskDto.Quota = 0
+	}
 	properties := originTask.Properties
 	properties.UpstreamModelName = ""
 	taskDto.Properties = properties

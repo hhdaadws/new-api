@@ -47,6 +47,7 @@ import {
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { taskUsageUnitLabel } from '@/features/pricing/lib/task-price-display'
 import type { BillingUsageSchema } from '@/features/pricing/types'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
@@ -355,6 +356,7 @@ export function useCommonLogsColumns(
   showBillingSource = false
 ): ColumnDef<UsageLog>[] {
   const { t } = useTranslation()
+  const showBilling = useShowBilling()
   const currency = useSystemConfigStore((state) => state.config.currency)
   return useMemo(() => {
     const columns: ColumnDef<UsageLog>[] = [
@@ -630,7 +632,7 @@ export function useCommonLogsColumns(
         const displayName = sensitiveVisible ? tokenName : '••••'
         let group = log.group
         if (!group) group = other?.group || ''
-        const groupRatio = getGroupRatio(other)
+        const groupRatio = showBilling ? getGroupRatio(other) : undefined
 
         return (
           <div className='flex max-w-[200px] flex-col gap-0.5'>
@@ -836,14 +838,17 @@ export function useCommonLogsColumns(
             ),
             other?.admin_info?.task_plugin?.key
           )
-          const segments = buildDetailSegments(
-            log,
-            other,
-            t,
-            isAdmin,
-            i18n.language,
-            usageSchema
-          )
+          const segments =
+            !showBilling && log.type === 2
+              ? []
+              : buildDetailSegments(
+                  log,
+                  other,
+                  t,
+                  isAdmin,
+                  i18n.language,
+                  usageSchema
+                )
           const primary = segments[0]
           const hasMore = segments.length > 1
           let primaryTextClass = 'text-foreground'
@@ -871,7 +876,7 @@ export function useCommonLogsColumns(
                 )}
               </span>
             )
-          } else if (log.content) {
+          } else if (log.content && (showBilling || log.type !== 2)) {
             detailPreview = (
               <span className='text-muted-foreground truncate group-hover:underline'>
                 {renderLogContent(other, t) ?? log.content}
@@ -904,8 +909,13 @@ export function useCommonLogsColumns(
       }
     )
 
-    return columns
+    return showBilling
+      ? columns
+      : columns.filter(
+          (column) =>
+            !('accessorKey' in column && column.accessorKey === 'quota')
+        )
     // Log formatters read currency settings from the store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, isAdmin, isRoot, showBillingSource, currency])
+  }, [t, isAdmin, isRoot, showBillingSource, currency, showBilling])
 }

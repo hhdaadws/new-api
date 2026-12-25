@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { Label } from '@/components/ui/label'
+import { useShowBilling } from '@/hooks/use-show-billing'
 import { formatQuota, formatCompactNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 
@@ -49,6 +50,7 @@ export function UserInfoDialog({
   onOpenChange,
 }: UserInfoDialogProps) {
   const { t } = useTranslation()
+  const showBilling = useShowBilling()
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null)
   const [isLoading, setIsLoading] = useState(false)
 
@@ -113,10 +115,12 @@ export function UserInfoDialog({
               label={t('Balance')}
               value={formatQuota(userInfo.quota)}
             />
-            <InfoItem
-              label={t('Used Quota')}
-              value={formatQuota(userInfo.used_quota)}
-            />
+            {showBilling && (
+              <InfoItem
+                label={t('Used Quota')}
+                value={formatQuota(userInfo.used_quota)}
+              />
+            )}
           </div>
 
           {/* Statistics */}

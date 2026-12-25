@@ -34,6 +34,7 @@ export type UserRole = z.infer<typeof userRoleSchema>
 
 export const userSchema = z.object({
   id: z.number(),
+  show_billing: z.boolean().optional(),
   username: z.string(),
   display_name: z.string(),
   password: z.string().optional(),
@@ -121,6 +122,7 @@ export interface UserFormData {
   username: string
   display_name: string
   password?: string
+  show_billing?: boolean
   role?: number // Only used when creating user
   quota?: number // Only used when updating user
   group?: string // Only used when updating user

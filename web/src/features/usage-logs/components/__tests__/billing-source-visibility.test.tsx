@@ -53,13 +53,17 @@ function LogsFixture() {
 }
 
 async function renderLogs(props: {
+  showBilling?: boolean
   role: number
   enabledPlans: boolean[]
   activeSubscription: boolean
 }) {
-  useAuthStore
-    .getState()
-    .auth.setUser({ id: 1, username: 'tester', role: props.role })
+  useAuthStore.getState().auth.setUser({
+    id: 1,
+    username: 'tester',
+    role: props.role,
+    show_billing: props.showBilling,
+  })
   const records = ['wallet', 'subscription'].map((source, index) =>
     usageLogSchema.parse({
       id: index + 1,
@@ -67,8 +71,13 @@ async function renderLogs(props: {
       created_at: 1788840000,
       type: 2,
       content: '',
+      model_name: 'test-model',
       quota: 5000,
-      other: JSON.stringify({ billing_source: source }),
+      other: JSON.stringify({
+        billing_source: source,
+        group_ratio: 2.75,
+        model_price: 1.25,
+      }),
     })
   )
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
@@ -116,7 +125,7 @@ async function renderLogs(props: {
       </UsageLogsProvider>
     </QueryClientProvider>
   )
-  await screen.findAllByText('$0.01')
+  await screen.findAllByText('test-model')
   await waitFor(() => expect(client.isFetching()).toBe(0))
   return client
 }
@@ -175,6 +184,36 @@ test('shows both source icons for a user with an active subscription', async () 
 
   expect(screen.getByRole('img', { name: 'Wallet' })).toBeVisible()
   expect(screen.getByRole('img', { name: 'Subscription' })).toBeVisible()
+})
+
+test('restricted admins cannot reveal costs or multipliers by switching between all logs and their own', async () => {
+  const client = await renderLogs({
+    role: ROLE.ADMIN,
+    showBilling: false,
+    enabledPlans: [true],
+    activeSubscription: true,
+  })
+  for (const scope of ['all', 'self']) {
+    if (scope === 'self') {
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch scope' })
+      )
+    }
+    await screen.findAllByText('test-model')
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByText('Cost')).not.toBeInTheDocument()
+    expect(screen.queryByText(/2.75x|\$0.01|\$1.25/)).not.toBeInTheDocument()
+  }
+})
+
+test('root sees costs despite a stale visibility flag', async () => {
+  await renderLogs({
+    role: ROLE.SUPER_ADMIN,
+    showBilling: false,
+    enabledPlans: [],
+    activeSubscription: false,
+  })
+  expect(screen.getAllByText('$0.01')).toHaveLength(2)
 })
 
 test('uses personal subscriptions when an admin switches to only-self view', async () => {
